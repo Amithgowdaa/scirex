@@ -17,10 +17,17 @@ import scirex.models
 
 _SRC_DIR = Path(scirex.__file__).resolve().parent.parent
 
-_BUILTIN = ["fno", "fnoclassic2d", "giwo", "gino", "transolver", "wno"]
+_BUILTIN = ["deeponet", "fno", "fnoclassic2d", "giwo", "gino", "transolver", "wno"]
 
 # Constructor kwargs per architecture, small enough to build instantly.
 _CONFIG_MODELS = {
+    "deeponet": {
+        "n_sensors": 4,
+        "out_channels": 3,
+        "latent_dim": 4,
+        "branch_layers": (8,),
+        "trunk_layers": (8,),
+    },
     "fno": {"data_channels": 1, "out_channels": 1, "hidden_channels": 4},
     "fnoclassic2d": {
         "data_channels": 1,
@@ -134,11 +141,20 @@ def test_available_models_in_fresh_process_imports_no_architecture() -> None:
         from scirex.models import available_models
 
         names = available_models()
-        expected = ["fno", "fnoclassic2d", "gino", "giwo", "transolver", "wno"]
+        expected = [
+            "deeponet",
+            "fno",
+            "fnoclassic2d",
+            "gino",
+            "giwo",
+            "transolver",
+            "wno",
+        ]
         assert names == expected, names
         for module in ("fno", "fno_classic", "gino", "transolver", "wno"):
             assert f"scirex.models.{module}" not in sys.modules, module
         assert "scirex.experimental.giwo" not in sys.modules
+        assert "scirex.experimental.deeponet" not in sys.modules
         """
     )
     assert result.returncode == 0, result.stderr
