@@ -274,6 +274,7 @@ nav:
           - "GIWO: Car-CFD results": benchmarks/experimental/car_cfd_giwo.md
           - "GIWO: ShapeNetCar tutorial": tutorials/Others/ShapeNetCar_GIWO.md
           - "GIWO: Car-CFD tutorial": tutorials/Others/CarCFD_GIWO.md
+          - "DeepONet: Kirsch plate tutorial": tutorials/Others/Kirsch_DeepONet.md
           - Checkpoint Cards: benchmarks/cards/experimental.md
   - Usage: user_guide/use_on_your_data.md
   - Resources:

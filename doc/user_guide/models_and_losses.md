@@ -35,6 +35,7 @@ and can change in any release.
 | GINO | `from scirex.models import GINO` | Stable | Darcy, Darcy physics-only, Pipe, Navier-Stokes, Lid-driven cavity, Chip cooling, AirfRANS, ShapeNetCar, Car-CFD |
 | Transolver | `from scirex.models import Transolver` | Stable | Darcy, Darcy physics-only, Pipe, Navier-Stokes, Lid-driven cavity, Chip cooling, AirfRANS, ShapeNetCar, Car-CFD |
 | GIWO | `from scirex.experimental.giwo import GIWO` | Experimental: not a published architecture | ShapeNetCar, Car-CFD |
+| DeepONet | `from scirex.experimental.deeponet import DeepONet` | Experimental: the interface is not settled | Kirsch plate with a hole ([tutorial](../tutorials/Others/Kirsch_DeepONet.md)) |
 
 Each benchmark's results page gives the error, the parameter count and the
 training time of every model on it; see the [results summary](../benchmarks/comparison.md).

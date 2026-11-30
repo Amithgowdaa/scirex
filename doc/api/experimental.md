@@ -21,6 +21,7 @@ Everything is imported from its module, for example
 
 | Module | What it provides | Status |
 |---|---|---|
+| `scirex.experimental.deeponet` | `DeepONet`, the deep operator network of Lu et al. (2021): a branch net for the input function at fixed sensors, a trunk net for the query coordinates | The interface is not settled. `get_model_jax` builds it under the name `"deeponet"`. See the [Kirsch tutorial](../tutorials/Others/Kirsch_DeepONet.md). |
 | `scirex.experimental.giwo` | `GIWO`, a geometry-informed wavelet neural operator (GINO's outer graph layers around a WNO latent operator) | Not a published architecture; the interface is not settled. `get_model_jax` builds it under the name `"giwo"`. |
 | `scirex.experimental.patching` | `MultigridPatching2D`, `make_patches`, `MGPatchingDataProcessor`: multigrid domain decomposition for high-resolution inputs | 2D only; the interface is not settled |
 | `scirex.experimental.distributed` | Model-parallel communication, tensor splitting and gather helpers (`comm`, `helpers`, `mappings`) | Ported from a PyTorch implementation; the model-parallel interface is not settled |
@@ -34,6 +35,10 @@ Everything is imported from its module, for example
 ## GIWO
 
 ::: scirex.experimental.giwo.GIWO
+
+## DeepONet
+
+::: scirex.experimental.deeponet.DeepONet
 
 ## Patching
 

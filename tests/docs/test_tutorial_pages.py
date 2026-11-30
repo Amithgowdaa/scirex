@@ -64,7 +64,7 @@ STDLIB = {
 
 # <Problem>_<Model>.md, e.g. Pipe_FNO.md or ShapeNetCar_GINO.md
 PAGE_NAME = re.compile(
-    r"^[A-Z][A-Za-z]*(?:_[A-Z][A-Za-z]*)*_(FNO|WNO|GINO|GIWO|Transolver)\.md$"
+    r"^[A-Z][A-Za-z]*(?:_[A-Z][A-Za-z]*)*_(FNO|WNO|GINO|GIWO|DeepONet|Transolver)\.md$"
 )
 
 TUTORIALS = sorted(p for p in PAGES.glob("*/*.md") if PAGE_NAME.match(p.name))
@@ -188,8 +188,9 @@ def test_page_is_in_mkdocs_nav(page: Path) -> None:
     nav = MKDOCS.read_text()
     entry = f"tutorials/{page.parent.name}/{page.name}"
     assert entry in nav
-    if page.stem.endswith("_GIWO"):
-        # GIWO is experimental: its tutorials sit in the Experimental section of Benchmarks
+    if page.stem.endswith(("_GIWO", "_DeepONet")):
+        # GIWO and DeepONet are experimental: their tutorials sit in the
+        # Experimental section of Benchmarks
         assert nav.index(entry) > nav.index("- Experimental:")
     else:
         assert nav.index(entry) < nav.index("- Benchmarks:")
