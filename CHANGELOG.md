@@ -90,6 +90,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Attributes now follow the surviving meshes and only skipped training meshes shorten
   the training split. Loading is unchanged when every mesh computes its distances, as
   for the released Car-CFD data.
+- `SpectralConv` with `complex_data=True` (and `FNOBlocks` / `FNO` with it) now keeps
+  the centred band of `n` frequencies, `-(n // 2)` to `(n - 1) // 2`, on every axis.
+  Before, the last axis was shifted but sliced from its start, so it kept the most
+  negative frequencies, and the inverse transform did not undo the shift; in 1D no axis
+  was shifted, so the negative frequencies were dropped. Real-valued data is unchanged.
+  Weights trained with `complex_data=True` were fitted to the wrong frequencies and need
+  retraining; no released model uses complex data.
 
 ## [1.0.0] - 2026-11-12
 

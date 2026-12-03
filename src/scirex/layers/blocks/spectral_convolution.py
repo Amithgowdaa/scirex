@@ -165,6 +165,9 @@ class SpectralConv(BaseSpectralConv):
     out_channels : int
     n_modes : int or int tuple
     complex_data : bool, optional
+        Treat the input as complex-valued, by default False. Every axis then
+        keeps the centred band of ``n`` frequencies, ``-(n // 2)`` to
+        ``(n - 1) // 2``, where ``n`` is the entry of ``n_modes`` for that axis.
     max_n_modes : int tuple or None, optional
     bias : bool, optional
     separable : bool, optional
@@ -436,6 +439,12 @@ class SpectralConv(BaseSpectralConv):
         else:
             x = x.astype(jnp.float32)
 
+        # Complex data has a full spectrum on every axis, so every axis is
+        # shifted to put frequency 0 in the centre. Real data keeps only the
+        # non-negative half on the last axis, which is left unshifted. This
+        # deliberately differs from neuraloperator's SpectralConv, which for
+        # complex_data=True slices the last axis with [:k] and so keeps the
+        # wrong band for complex data.
         if self.complex_data:
             x = jnp.fft.fftn(x, norm=self.fft_norm, axes=fft_dims)
             dims_to_fft_shift = fft_dims
@@ -443,7 +452,7 @@ class SpectralConv(BaseSpectralConv):
             x = jnp.fft.rfftn(x, norm=self.fft_norm, axes=fft_dims)
             dims_to_fft_shift = fft_dims[:-1]
 
-        if self.order > 1:
+        if dims_to_fft_shift:
             x = jnp.fft.fftshift(x, axes=dims_to_fft_shift)
 
         if self.fno_block_precision == "mixed":
@@ -505,10 +514,13 @@ class SpectralConv(BaseSpectralConv):
             positive_freqs = kept_modes // 2 + kept_modes % 2
             slices_x += [slice(center - negative_freqs, center + positive_freqs)]
 
-        if weight.shape[-1] < fft_size[-1]:
-            slices_x[-1] = slice(None, weight.shape[-1])
-        else:
-            slices_x[-1] = slice(None)
+        # Real data: the last axis holds frequencies 0..n//2, so keep the first
+        # modes instead of the centred band.
+        if not self.complex_data:
+            if weight.shape[-1] < fft_size[-1]:
+                slices_x[-1] = slice(None, weight.shape[-1])
+            else:
+                slices_x[-1] = slice(None)
 
         slices_x_t = tuple(slices_x)
         out_fft = out_fft.at[slices_x_t].set(
@@ -527,8 +539,8 @@ class SpectralConv(BaseSpectralConv):
         if output_shape is not None:
             mode_sizes_out = output_shape
 
-        if self.order > 1:
-            out_fft = jnp.fft.ifftshift(out_fft, axes=fft_dims[:-1])
+        if dims_to_fft_shift:
+            out_fft = jnp.fft.ifftshift(out_fft, axes=dims_to_fft_shift)
 
         # Inverse FFT
         if self.complex_data:

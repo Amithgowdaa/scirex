@@ -13,6 +13,7 @@ from typing import Any, cast
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from scirex.layers.blocks.spectral_convolution import (
@@ -508,4 +509,166 @@ def test_split_complex_params_rejects_tucker() -> None:
     with pytest.raises(ValueError, match="dense factorization only"):
         _conv(split_complex_params=True, factorization="tucker").init(
             jax.random.PRNGKey(0), jnp.zeros((1, 4, 16, 16))
+        )
+
+
+# ---------------------------------------------------------------------------
+# Kept frequencies
+# ---------------------------------------------------------------------------
+# On a full-spectrum axis (every axis of complex data, every axis but the last
+# of real data) weight index j multiplies frequency j - k // 2, so k modes keep
+# the centred band -(k // 2) .. (k - 1) // 2. On the half-spectrum last axis of
+# real data, weight index j multiplies frequency j. The reference below indexes
+# the numpy FFT by those frequencies, independently of the layer's shifts.
+
+
+def _kept_fft_indices(k: int, size: int, full_spectrum: bool) -> np.ndarray:
+    """FFT indices multiplied by weight indices 0..k-1 on one axis."""
+    if full_spectrum:
+        return (np.arange(k) - k // 2) % size
+    return np.arange(k)
+
+
+def _reference_conv(
+    x: np.ndarray, weight: np.ndarray, complex_data: bool
+) -> np.ndarray:
+    """Spectral convolution evaluated frequency by frequency with numpy."""
+    sizes = x.shape[2:]
+    axes = tuple(range(2, x.ndim))
+    if complex_data:
+        x_hat = np.fft.fftn(x, axes=axes, norm="forward")
+    else:
+        x_hat = np.fft.rfftn(x, axes=axes, norm="forward")
+    kept = [
+        _kept_fft_indices(k, n, complex_data or axis < len(sizes) - 1)
+        for axis, (k, n) in enumerate(zip(weight.shape[2:], sizes))
+    ]
+    batch, in_ch, out_ch = x.shape[0], weight.shape[0], weight.shape[1]
+    x_kept = x_hat[np.ix_(np.arange(batch), np.arange(in_ch), *kept)]
+    out_hat = np.zeros((batch, out_ch, *x_hat.shape[2:]), dtype=complex)
+    out_hat[np.ix_(np.arange(batch), np.arange(out_ch), *kept)] = np.einsum(
+        "bi...,io...->bo...", x_kept, weight
+    )
+    if complex_data:
+        return np.fft.ifftn(out_hat, axes=axes, norm="forward")
+    return np.fft.irfftn(out_hat, s=sizes, axes=axes, norm="forward")
+
+
+def _identity_params(conv: SpectralConv, x: jnp.ndarray) -> Any:
+    """Weight 1 on every kept mode and no bias: an ideal low-pass filter."""
+    variables = conv.init(jax.random.PRNGKey(0), x)
+    params = dict(variables["params"])
+    params["weight"] = jnp.ones_like(params["weight"])
+    params["bias"] = jnp.zeros_like(params["bias"])
+    return {"params": params}
+
+
+def _fourier_mode(freqs: tuple[int, ...], sizes: tuple[int, ...]) -> jnp.ndarray:
+    """exp(2 pi i f . x / n) on the grid `sizes`, shaped (1, 1, *sizes)."""
+    grids = np.meshgrid(*(np.arange(n) for n in sizes), indexing="ij")
+    phase = sum(f * g / n for f, g, n in zip(freqs, grids, sizes))
+    return jnp.asarray(np.exp(2j * np.pi * phase).astype(np.complex64)[None, None])
+
+
+@pytest.mark.parametrize(
+    ("n_modes", "sizes", "freqs", "kept"),
+    [
+        # 1D, 8 modes keep -4..3
+        ((8,), (32,), (1,), True),
+        ((8,), (32,), (-1,), True),
+        ((8,), (32,), (-2,), True),
+        ((8,), (32,), (3,), True),
+        ((8,), (32,), (-4,), True),
+        ((8,), (32,), (4,), False),
+        ((8,), (32,), (-5,), False),
+        ((8,), (32,), (-16,), False),
+        # 1D, odd mode count and odd grid: 5 modes keep -2..2
+        ((5,), (15,), (2,), True),
+        ((5,), (15,), (-2,), True),
+        ((5,), (15,), (3,), False),
+        ((5,), (15,), (-3,), False),
+        # 2D, (8, 6) modes keep -4..3 on the first axis and -3..2 on the last
+        ((8, 6), (32, 24), (1, 1), True),
+        ((8, 6), (32, 24), (0, 2), True),
+        ((8, 6), (32, 24), (0, -3), True),
+        ((8, 6), (32, 24), (-4, -2), True),
+        ((8, 6), (32, 24), (3, -1), True),
+        ((8, 6), (32, 24), (0, 3), False),
+        ((8, 6), (32, 24), (0, -4), False),
+        ((8, 6), (32, 24), (0, -12), False),
+        ((8, 6), (32, 24), (4, 0), False),
+        ((8, 6), (32, 24), (-5, 1), False),
+        # 3D, (4, 4, 4) modes keep -2..1 on every axis
+        ((4, 4, 4), (8, 8, 8), (-2, 1, -2), True),
+        ((4, 4, 4), (8, 8, 8), (1, -1, -1), True),
+        ((4, 4, 4), (8, 8, 8), (0, 0, 2), False),
+        ((4, 4, 4), (8, 8, 8), (-3, 0, 0), False),
+    ],
+)
+def test_SpectralConv_complex_data_keeps_the_centred_band(
+    n_modes: tuple[int, ...],
+    sizes: tuple[int, ...],
+    freqs: tuple[int, ...],
+    kept: bool,
+) -> None:
+    """With unit weights, a complex Fourier mode passes through unchanged when
+    every component of its frequency lies in the centred band of `n_modes`
+    on that axis, and is removed otherwise."""
+    with jax.default_device(jax.devices("cpu")[0]):
+        conv = SpectralConv(1, 1, n_modes=n_modes, complex_data=True)
+        x = _fourier_mode(freqs, sizes)
+        out = conv.apply(_identity_params(conv, x), x)
+        want = x if kept else jnp.zeros_like(x)
+        assert jnp.allclose(out, want, atol=tolerances.atol(1e-5, dtype=out.dtype))
+
+
+@pytest.mark.parametrize(
+    ("n_modes", "sizes"),
+    [((8,), (32,)), ((5,), (15,)), ((8, 6), (32, 24)), ((4, 5, 4), (8, 9, 10))],
+)
+def test_SpectralConv_complex_data_matches_reference(
+    n_modes: tuple[int, ...], sizes: tuple[int, ...]
+) -> None:
+    """Random complex input and weights against the numpy reference, so each
+    weight entry must multiply its own frequency."""
+    with jax.default_device(jax.devices("cpu")[0]):
+        k1, k2 = jax.random.split(jax.random.PRNGKey(3))
+        shape = (2, 3, *sizes)
+        x = (jax.random.normal(k1, shape) + 1j * jax.random.normal(k2, shape)).astype(
+            jnp.complex64
+        )
+        conv = SpectralConv(3, 2, n_modes=n_modes, complex_data=True, bias=False)
+        variables = conv.init(jax.random.PRNGKey(0), x)
+        out = conv.apply(variables, x)
+        want = _reference_conv(
+            np.asarray(x), np.asarray(variables["params"]["weight"]), True
+        )
+        np.testing.assert_allclose(
+            np.asarray(out),
+            want,
+            **tolerances.both(rtol=1e-4, atol=1e-5, dtype=out.dtype),
+        )
+
+
+@pytest.mark.parametrize(
+    ("n_modes", "sizes"),
+    [((8,), (32,)), ((5,), (15,)), ((8, 6), (32, 24)), ((4, 5, 4), (8, 9, 10))],
+)
+def test_SpectralConv_real_data_matches_reference(
+    n_modes: tuple[int, ...], sizes: tuple[int, ...]
+) -> None:
+    """Real data keeps the centred band on all axes but the last and the
+    first n // 2 + 1 frequencies on the last axis."""
+    with jax.default_device(jax.devices("cpu")[0]):
+        x = jax.random.normal(jax.random.PRNGKey(3), (2, 3, *sizes), jnp.float32)
+        conv = SpectralConv(3, 2, n_modes=n_modes, bias=False)
+        variables = conv.init(jax.random.PRNGKey(0), x)
+        out = conv.apply(variables, x)
+        want = _reference_conv(
+            np.asarray(x), np.asarray(variables["params"]["weight"]), False
+        )
+        np.testing.assert_allclose(
+            np.asarray(out),
+            want,
+            **tolerances.both(rtol=1e-4, atol=1e-5, dtype=out.dtype),
         )
