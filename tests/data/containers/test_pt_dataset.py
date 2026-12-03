@@ -14,27 +14,27 @@ scirex's ``PTDataset`` is the torch-free base class (no network download), so we
 generate small synthetic ``.pt`` fixtures locally with ``torch.save`` and assert
 the same dataset contract plus the channel/subsampling/encoder behaviour.
 
-The whole module is skipped when PyTorch is unavailable, since the ``.pt``
-fixtures (and the loader's torch-zip format) require it to be written.
+Tests that read ``.pt`` files are skipped when PyTorch is unavailable, since
+the fixtures (and the loader's torch-zip format) require it to be written. The
+subsampling tests replace the file loader with in-memory arrays and run
+without it.
 """
 
+import io
 from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-torch = pytest.importorskip("torch")
-
-import io  # noqa: E402
-
-from scirex.data.containers.pt_dataset import (  # noqa: E402
+from scirex.data.containers import pt_dataset
+from scirex.data.containers.pt_dataset import (
     PTDataset,
     _load_pt,
     _PtUnpickler,
     _rebuild_tensor,
 )
-from scirex.data.containers.tensor_dataset import TensorDataset  # noqa: E402
+from scirex.data.containers.tensor_dataset import TensorDataset
 
 # ---------------------------------------------------------------------------
 # torch-free loader internals (unit-level, no .pt file needed)
@@ -73,6 +73,7 @@ N_TOTAL = 6
 
 def _write_pt(path: Path, n: int, res: int) -> None:
     """Write a synthetic Darcy-like {'x','y'} sample of shape (n, res, res)."""
+    torch = pytest.importorskip("torch")
     x = torch.arange(n * res * res, dtype=torch.float32).reshape(n, res, res)
     y = x * 2.0 + 1.0
     torch.save({"x": x, "y": y}, path.as_posix())
@@ -84,6 +85,19 @@ def dataset_dir(tmp_path) -> Path:
     for res in (8, 16):
         _write_pt(tmp_path / f"{DATASET_NAME}_train_{res}.pt", N_TOTAL, res)
         _write_pt(tmp_path / f"{DATASET_NAME}_test_{res}.pt", N_TOTAL, res)
+    return tmp_path
+
+
+@pytest.fixture
+def array_dataset_dir(tmp_path, monkeypatch) -> Path:
+    """Serve the same samples as ``dataset_dir`` from memory, without torch."""
+
+    def fake_load_pt(path: str) -> dict:
+        res = int(Path(path).stem.rsplit("_", 1)[1])
+        x = np.arange(N_TOTAL * res * res, dtype=np.float32).reshape(N_TOTAL, res, res)
+        return {"x": x, "y": x * 2.0 + 1.0}
+
+    monkeypatch.setattr(pt_dataset, "_load_pt", fake_load_pt)
     return tmp_path
 
 
@@ -182,12 +196,38 @@ def test_ptdataset_pixel_wise_encoding_and_str_root(dataset_dir) -> None:
     assert ds.data_processor.in_normalizer.mean.shape[0] == 1
 
 
-def test_ptdataset_subsampling(dataset_dir) -> None:
-    """Subsampling decimates the spatial axis (matches upstream ndim-2 indexing)."""
-    ds = _make_dataset(dataset_dir, input_subsampling_rate=2, output_subsampling_rate=2)
-    # Saved data is (N, H, W); upstream computes data_dims = ndim - 2 = 1, so a
-    # single subsampling slice is applied -> one spatial axis is halved.
-    assert ds.train_db[0]["x"].shape == (1, 4, 8)
+def test_ptdataset_subsampling(array_dataset_dir) -> None:
+    """An int subsampling rate strides every spatial axis of train and test data."""
+    ds = _make_dataset(
+        array_dataset_dir, input_subsampling_rate=2, output_subsampling_rate=2
+    )
+    expected_x = np.arange(N_TOTAL * 8 * 8, dtype=np.float32).reshape(N_TOTAL, 8, 8)
+    expected_x = expected_x[:, None, ::2, ::2]
+    assert ds.train_db.x.shape == (4, 1, 4, 4)
+    assert ds.train_db.y.shape == (4, 1, 4, 4)
+    np.testing.assert_array_equal(np.asarray(ds.train_db.x), expected_x[:4])
+    np.testing.assert_array_equal(np.asarray(ds.train_db.y), 2.0 * expected_x[:4] + 1.0)
+    assert ds.test_dbs[8].x.shape == (3, 1, 4, 4)
+    np.testing.assert_array_equal(np.asarray(ds.test_dbs[8].x), expected_x[:3])
+
+
+@pytest.mark.parametrize("rates", [[2, 1], (2, 1)])
+def test_ptdataset_subsampling_per_dim(array_dataset_dir, rates) -> None:
+    """A list or tuple gives one rate per spatial axis, for inputs and outputs."""
+    ds = _make_dataset(
+        array_dataset_dir,
+        input_subsampling_rate=rates,
+        output_subsampling_rate=rates[::-1],
+    )
+    expected_x = np.arange(N_TOTAL * 8 * 8, dtype=np.float32).reshape(N_TOTAL, 8, 8)
+    np.testing.assert_array_equal(
+        np.asarray(ds.train_db.x), expected_x[:4, None, ::2, ::1]
+    )
+    np.testing.assert_array_equal(
+        np.asarray(ds.train_db.y), 2.0 * expected_x[:4, None, ::1, ::2] + 1.0
+    )
+    assert ds.test_dbs[8].x.shape == (3, 1, 4, 8)
+    assert ds.test_dbs[8].y.shape == (3, 1, 8, 4)
 
 
 # ---------------------------------------------------------------------------

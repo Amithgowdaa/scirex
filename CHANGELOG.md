@@ -65,6 +65,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of `[0, 1, 0, 1, 2, 1, 2, 3, 2, 3]`); `neighbors_row_splits` and `weights` were
   correct. `NeighborSearch`, `kdtree_neighbor_search` and the benchmarks use other
   searches and are unaffected.
+- `PTDataset` (and `DarcyDataset`, `NavierStokesDataset`) with `channels_squeezed=True`
+  now applies `input_subsampling_rate` / `output_subsampling_rate` to every spatial axis.
+  The spatial rank was taken from the stored array before the channel axis was added,
+  so an int rate of 2 on 16×16 data gave 8×16 instead of 8×8, and a per-axis list such as
+  `[2, 2]` was rejected. Per-axis rates may now also be given as a tuple. Loading without
+  subsampling (the default) and data stored with an explicit channel axis are unchanged.
 
 ## [1.0.0] - 2026-11-12
 

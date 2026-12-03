@@ -88,8 +88,10 @@ class DarcyDataset(PTDataset):
         by pixel ("pixel-wise"), default "channel-wise"
     channel_dim : int, optional
         dimension of saved tensors to index data channels, by default 1
-    subsampling_rate : int or List[int], optional
-        rate at which to subsample each input dimension, by default None
+    subsampling_rate : int or sequence of int, optional
+        rate at which to subsample each spatial dimension of the inputs and
+        outputs; a single int is applied to every spatial dimension, by default
+        None
     download : bool, optional
         whether to download data if not present, by default True
 
@@ -114,7 +116,7 @@ class DarcyDataset(PTDataset):
         encode_output: bool = True,
         encoding: str = "channel-wise",
         channel_dim: int = 1,
-        subsampling_rate: int | list[int] | None = None,
+        subsampling_rate: int | list[int] | tuple[int, ...] | None = None,
         download: bool = True,
     ) -> None:
         """Initialize the DarcyDataset.

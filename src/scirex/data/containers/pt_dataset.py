@@ -190,10 +190,12 @@ class PTDataset:
         parameter for input/output normalization. Whether
         to normalize by channel ("channel-wise") or
         by pixel ("pixel-wise"), default "channel-wise"
-    input_subsampling_rate : int or List[int], optional
-        rate at which to subsample each input dimension, by default None
-    output_subsampling_rate : int or List[int], optional
-        rate at which to subsample each output dimension, by default None
+    input_subsampling_rate : int or sequence of int, optional
+        rate at which to subsample each spatial input dimension; a single int
+        is applied to every spatial dimension, by default None
+    output_subsampling_rate : int or sequence of int, optional
+        rate at which to subsample each spatial output dimension; a single int
+        is applied to every spatial dimension, by default None
     channel_dim : int, optional
         dimension of saved tensors to index data channels, by default 1
     channels_squeezed : bool, optional
@@ -223,8 +225,8 @@ class PTDataset:
         encode_input: bool = False,
         encode_output: bool = True,
         encoding: str = "channel-wise",
-        input_subsampling_rate: int | list[int] | None = None,
-        output_subsampling_rate: int | list[int] | None = None,
+        input_subsampling_rate: int | list[int] | tuple[int, ...] | None = None,
+        output_subsampling_rate: int | list[int] | tuple[int, ...] | None = None,
         channel_dim: int = 1,
         channels_squeezed: bool = True,
     ) -> None:
@@ -256,11 +258,14 @@ class PTDataset:
 
         # optionally subsample along data indices
         ## Input subsampling
-        input_data_dims = data["x"].ndim - 2  # batch and channels
+        # spatial rank of the stored array, after the channel axis is in place
+        input_data_dims = x_train.ndim - 2  # batch and channels
         # convert None and 0 to 1
         if not input_subsampling_rate:
             input_subsampling_rate = 1
-        if not isinstance(input_subsampling_rate, list):
+        if isinstance(input_subsampling_rate, list | tuple):
+            input_subsampling_rate = list(input_subsampling_rate)
+        else:
             # expand subsampling rate along dims if one per dim is not provided
             input_subsampling_rate = [input_subsampling_rate] * input_data_dims
         # make sure there is one subsampling rate per data dim
@@ -283,17 +288,19 @@ class PTDataset:
             y_train = jnp.expand_dims(y_train, axis=channel_dim)
 
         ## Output subsampling
-        output_data_dims = data["y"].ndim - 2
+        output_data_dims = y_train.ndim - 2
         # convert None and 0 to 1
         if not output_subsampling_rate:
             output_subsampling_rate = 1
-        if not isinstance(output_subsampling_rate, list):
+        if isinstance(output_subsampling_rate, list | tuple):
+            output_subsampling_rate = list(output_subsampling_rate)
+        else:
             # expand subsampling rate along dims if one per dim is not provided
             output_subsampling_rate = [output_subsampling_rate] * output_data_dims
         # make sure there is one subsampling rate per data dim
         assert len(output_subsampling_rate) == output_data_dims, (
             "Error: length mismatch between output_subsampling_rate and "
-            "dimensions of data. input_subsampling_rate must be one int "
+            "dimensions of data. output_subsampling_rate must be one int "
             "shared across all dims, or an iterable of length "
             f"{output_data_dims}, got {output_subsampling_rate}"
         )
