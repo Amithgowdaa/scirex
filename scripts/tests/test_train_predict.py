@@ -252,6 +252,53 @@ def test_train_then_predict(tmp_path, data, model, kind):
     assert err.mean() == pytest.approx(metrics["test_rel_l2_mean"], rel=1e-4)
 
 
+def test_predict_upgrades_a_gino_run_saved_before_0_2_0(tmp_path, data):
+    """A GINO run saved by 0.1.0 with fno_domain_padding=0.125 ran unpadded;
+    predict.py rebuilds it unpadded and predicts as before."""
+    from scirex._internal.serialization import load_msgpack, save_msgpack
+
+    out = tmp_path / "run"
+    res = run(
+        "train.py",
+        "--model",
+        "gino",
+        "--data",
+        str(data["mesh"]),
+        "--smoke",
+        "--out",
+        str(out),
+    )
+    assert res.returncode == 0, res.stderr[-3000:]
+
+    def predict(name: str) -> np.ndarray:
+        res = run(
+            "predict.py",
+            "--run",
+            str(out),
+            "--data",
+            str(data["mesh"]),
+            "--out",
+            str(tmp_path / name),
+        )
+        assert res.returncode == 0, res.stderr[-3000:]
+        return np.load(tmp_path / name)["y_pred"]
+
+    unpadded = predict("p0.npz")
+
+    # As 0.1.0 saved it: the padding is stored in both files and never applied.
+    cfg = json.loads((out / "config.json").read_text())
+    cfg["model_kwargs"]["fno_domain_padding"] = 0.125
+    (out / "config.json").write_text(json.dumps(cfg))
+    meta_path = out / "model_metadata.msgpack"
+    meta = load_msgpack(meta_path)
+    meta.update(_version="0.1.0", fno_domain_padding=0.125)
+    save_msgpack(meta, meta_path)
+
+    np.testing.assert_allclose(
+        predict("p1.npz"), unpadded, **tolerances.both(rtol=1e-5, atol=1e-6)
+    )
+
+
 def test_per_channel_run_reports_per_channel(tmp_path, data):
     with np.load(data["grid"]) as f:
         d = {k: f[k] for k in f.files}

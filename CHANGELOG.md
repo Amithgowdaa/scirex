@@ -131,6 +131,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The captions now state this, and the benchmark page shows that the change of units
   accounts for most of the gap (0.0035 standardized against 0.041% in kelvin for FNO).
   Figures and reported numbers are unchanged.
+- `GINO` now applies `fno_domain_padding`: the latent grid is zero-padded by that
+  fraction on each side before the FNO blocks and cropped back after them, as `FNO` does
+  with `domain_padding`. The field was previously accepted and never read, so every GINO
+  ran unpadded. Its default, and that of `GINOConfig` (and so `GINOSmall3d`), changes from
+  0.125 to 0.0, the architecture that was actually run, so released checkpoints and
+  benchmark configurations keep their outputs. `GINO._version` becomes 0.2.0, and
+  `from_checkpoint` rebuilds a GINO checkpoint saved by an earlier version with
+  `fno_domain_padding=0.0`, whatever value its metadata stores. Loading such a
+  checkpoint logs "Checkpoint saved for version 0.1.0 of model gino but current code is
+  version 0.2.0"; the warning is expected and harmless here, since the checkpoint is
+  upgraded automatically. `scripts/predict.py` now predicts with the model that
+  `from_checkpoint` returns, so it gets the same upgrade. A model built any other way
+  takes its stored kwargs as given, so a saved configuration (for example a
+  `GINOSmall3d().to_dict()` written to YAML or JSON by 1.0.0) that lists
+  `fno_domain_padding: 0.125` should be changed to `0.0` to reproduce a pre-0.2.0 model.
 
 ## [1.0.0] - 2026-11-12
 

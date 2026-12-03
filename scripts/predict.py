@@ -63,7 +63,9 @@ def load_run(run: str | Path, batch_size: int = 16):
             pipe.coord_hi - pipe.coord_lo
         )
     template = pipe.init(0, pipe.inputs(x0, c0, 1))
-    _, params = type(pipe.net).from_checkpoint(run, "model", template)
+    # Predict with the model from_checkpoint rebuilds, which applies the
+    # model's upgrade of checkpoints saved by an older version.
+    pipe.net, params = type(pipe.net).from_checkpoint(run, "model", template)
 
     apply = jax.jit(pipe.apply)
 

@@ -22,9 +22,9 @@ class DomainPadding(nn.Module):
 
     Parameters
     ----------
-    domain_padding : float or list
+    domain_padding : float or list or tuple of float
         Typically, between zero and one, percentage of padding to use
-        if a list, make sure if matches the dim of (d1, ..., dN)
+        if a list or tuple, make sure if matches the dim of (d1, ..., dN)
     resolution_scaling_factor : int, optional
         Resolution scaling factor, by default 1
 
@@ -34,7 +34,7 @@ class DomainPadding(nn.Module):
     (batch-size, channels, d1, ...., dN)
     """
 
-    domain_padding: float | list
+    domain_padding: float | list[float] | tuple[float, ...]
     resolution_scaling_factor: int | list[int] | None = 1
 
     def setup(self) -> None:

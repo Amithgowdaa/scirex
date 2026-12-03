@@ -20,6 +20,7 @@ from ..layers.blocks.gno_weighting_functions import dispatch_weighting_fn
 from ..layers.blocks.spectral_convolution import SpectralConv
 from ..layers.common.channel_mlp import ChannelMLP
 from ..layers.common.embeddings import SinusoidalEmbedding
+from ..layers.common.padding import DomainPadding
 from .base import BaseModel
 
 
@@ -63,6 +64,11 @@ class GINO(BaseModel, name="gino"):
         than complex arrays. Default: False. Set this to train with Adam or
         another moment-based optimiser; see
         `SpectralConv`.
+    fno_domain_padding : float or list of float, optional
+        Fraction of the latent grid size by which to zero-pad each latent
+        dimension (on both sides) before the FNO blocks; the padding is
+        removed after them, as in `FNO`'s `domain_padding`. A list gives
+        one fraction per latent dimension. Default: 0.0 (no padding).
 
     References
     ----------
@@ -90,7 +96,7 @@ class GINO(BaseModel, name="gino"):
     in_gno_transform_type: str = "linear"
     out_gno_transform_type: str = "linear"
     gno_pos_embed_type: str = "nerf"
-    fno_domain_padding: float = 0.125
+    fno_domain_padding: Any = 0.0
     gno_weighting_function: Any = None
     gno_weight_function_scale: float = 1
     in_gno_pos_embed_type: str | None = "nerf"
@@ -130,6 +136,25 @@ class GINO(BaseModel, name="gino"):
     fno_conv_module: Any = SpectralConv
     fno_enforce_hermitian_symmetry: bool = True
     fno_split_complex_params: bool = False
+
+    # 0.2.0: `fno_domain_padding` is applied to the latent grid. Up to 0.1.0
+    # it was stored in the checkpoint metadata but never read.
+    _version = "0.2.0"
+
+    @classmethod
+    def _upgrade_init_kwargs(
+        cls, init_kwargs: dict[str, Any], version: str | None
+    ) -> dict[str, Any]:
+        """Load a checkpoint saved before 0.2.0 without padding.
+
+        Such a checkpoint stores the old default `fno_domain_padding=0.125`
+        (or any other value) although the model that produced its weights ran
+        without padding; it is rebuilt with `fno_domain_padding=0.0` so it
+        keeps its outputs.
+        """
+        if version in (None, "0.1.0") and "fno_domain_padding" in init_kwargs:
+            init_kwargs = {**init_kwargs, "fno_domain_padding": 0.0}
+        return init_kwargs
 
     def setup(self) -> None:
         """Build the GINO submodules: input GNO, lifting block, latent-space FNO
@@ -230,6 +255,20 @@ class GINO(BaseModel, name="gino"):
             out_channels=fno_hidden_channels,
             n_layers=2,
         )
+
+        ### Domain padding of the latent grid around the FNO blocks
+        self._domain_padding_module: DomainPadding | None
+        _dp = self.fno_domain_padding
+        if _dp is not None and (
+            (isinstance(_dp, list | tuple) and sum(_dp) > 0)
+            or (isinstance(_dp, float | int) and _dp > 0)
+        ):
+            self._domain_padding_module = DomainPadding(
+                domain_padding=_dp,
+                resolution_scaling_factor=self.fno_resolution_scaling_factor,
+            )
+        else:
+            self._domain_padding_module = None
 
         ### FNOBlocks in latent space
         self.fno_blocks = FNOBlocks(
@@ -337,8 +376,14 @@ class GINO(BaseModel, name="gino"):
         # Apply FNO blocks
         in_p = self.lifting(in_p)
 
+        if self._domain_padding_module is not None:
+            in_p = self._domain_padding_module.pad(in_p)
+
         for idx in range(self.fno_blocks.n_layers):
             in_p = self.fno_blocks(in_p, idx, ada_in_embeddings=ada_in_embeddings)
+
+        if self._domain_padding_module is not None:
+            in_p = self._domain_padding_module.unpad(in_p)
 
         return in_p
 

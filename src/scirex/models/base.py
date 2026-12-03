@@ -349,6 +349,18 @@ class BaseModel(nn.Module):
         return jax.tree_util.tree_map(jnp.asarray, restored)
 
     @classmethod
+    def _upgrade_init_kwargs(
+        cls, init_kwargs: dict[str, Any], version: str | None
+    ) -> dict[str, Any]:
+        """Adapt init kwargs saved by an older `_version` of the model.
+
+        Called by `from_checkpoint` before the model is rebuilt. A model
+        overrides it when a stored hyperparameter changed meaning between
+        versions; the default returns `init_kwargs` unchanged.
+        """
+        return init_kwargs
+
+    @classmethod
     def from_checkpoint(
         cls, save_folder: str | Path, save_name: str, params_target: Mapping[str, Any]
     ) -> tuple["BaseModel", dict[str, Any]]:
@@ -380,6 +392,7 @@ class BaseModel(nn.Module):
             )
 
         init_kwargs.pop("_name", None)
+        init_kwargs = cls._upgrade_init_kwargs(init_kwargs, version)
 
         if "args" in init_kwargs:
             init_args = init_kwargs.pop("args")

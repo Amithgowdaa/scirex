@@ -826,3 +826,103 @@ def test_gino_precompute_neighbors_torch_tensor_input() -> None:
 
         assert "neighbors_in" in sample
         assert "neighbors_out" in sample
+
+
+# ---------------------------------------------------------------------------
+# fno_domain_padding: latent-grid padding around the FNO blocks
+# ---------------------------------------------------------------------------
+
+
+def _padding_model(fno_domain_padding: Any) -> tuple[GINO, dict[str, Any]]:
+    """2D GINO on an 8 x 8 latent grid with the given latent padding."""
+    _, inputs = _build(coord_dim=2)
+    model = GINO(
+        in_channels=IN_CHANNELS,
+        out_channels=OUT_CHANNELS,
+        in_gno_radius=0.3,
+        out_gno_radius=0.3,
+        gno_coord_dim=2,
+        in_gno_channel_mlp_hidden_layers=(16, 16),
+        out_gno_channel_mlp_hidden_layers=(16, 16),
+        fno_n_modes=(4, 4),
+        fno_hidden_channels=16,
+        fno_n_layers=2,
+        fno_domain_padding=fno_domain_padding,
+        gno_use_open3d=False,
+    )
+    axes = [jnp.linspace(0, 1, 8)] * 2
+    latent = jnp.stack(jnp.meshgrid(*axes, indexing="ij"), axis=-1)[None]
+    return model, dict(inputs, latent_queries=latent)
+
+
+def test_gino_fno_domain_padding_default_is_zero() -> None:
+    """GINO and the GINOConfig presets default to no latent padding, the
+    architecture every released GINO was trained with."""
+    from scirex.config import GINODarcy2d, GINOPoisson2d, GINOSmall3d
+
+    assert GINO.__dataclass_fields__["fno_domain_padding"].default == 0.0
+    for preset in (GINOSmall3d, GINOPoisson2d, GINODarcy2d):
+        assert preset().fno_domain_padding == 0.0
+
+
+def test_gino_fno_domain_padding_pads_latent_grid() -> None:
+    """With fno_domain_padding=0.25 the latent embedding is: lift, zero-pad
+    each latent axis by round(0.25 * 8) = 2 on both sides, apply the FNO
+    blocks, crop the central 8 x 8. The output shape is unchanged and the
+    output differs from the unpadded model with the same parameters."""
+    model, inputs = _padding_model(0.25)
+    params = model.init(jax.random.PRNGKey(0), **inputs)
+    out = model.apply(params, **inputs)
+    assert list(out.shape) == [1, N_OUT, OUT_CHANNELS]
+
+    # DomainPadding has no parameters: the unpadded model shares the tree.
+    out_unpadded = _padding_model(0.0)[0].apply(params, **inputs)
+    assert float(jnp.abs(out - out_unpadded).max()) > 1e-3
+
+    in_p = jax.random.normal(jax.random.PRNGKey(5), (1, 8, 8, 3))
+    bound = model.bind(params)
+    expected = bound.lifting(jnp.transpose(in_p, (0, 3, 1, 2)))
+    expected = jnp.pad(expected, ((0, 0), (0, 0), (2, 2), (2, 2)))
+    for idx in range(bound.fno_blocks.n_layers):
+        expected = bound.fno_blocks(expected, idx)
+    expected = expected[:, :, 2:10, 2:10]
+    np.testing.assert_array_equal(bound.latent_embedding(in_p), expected)
+
+
+def test_gino_fno_domain_padding_zero_is_unpadded() -> None:
+    """With fno_domain_padding=0.0 the latent embedding is lift then FNO
+    blocks on the 8 x 8 grid itself, exactly as before padding was applied."""
+    model, inputs = _padding_model(0.0)
+    params = model.init(jax.random.PRNGKey(0), **inputs)
+    in_p = jax.random.normal(jax.random.PRNGKey(5), (1, 8, 8, 3))
+    bound = model.bind(params)
+    expected = bound.lifting(jnp.transpose(in_p, (0, 3, 1, 2)))
+    for idx in range(bound.fno_blocks.n_layers):
+        expected = bound.fno_blocks(expected, idx)
+    np.testing.assert_array_equal(bound.latent_embedding(in_p), expected)
+
+
+@pytest.mark.parametrize("saved_version, expected", [("0.1.0", 0.0), ("0.2.0", 0.125)])
+def test_gino_from_checkpoint_drops_padding_saved_before_0_2_0(
+    tmp_path: Path, saved_version: str, expected: float
+) -> None:
+    """A checkpoint saved before GINO 0.2.0 stores fno_domain_padding=0.125
+    although its model ran unpadded; it is rebuilt with padding 0.0 so it
+    keeps its outputs. A 0.2.0 checkpoint keeps its stored padding."""
+    import warnings
+
+    from scirex._internal.serialization import load_msgpack, save_msgpack
+
+    model, inputs = _padding_model(0.125)
+    params = model.init(jax.random.PRNGKey(0), **inputs)
+    model.save_checkpoint(tmp_path, "gino", params)
+    meta_path = tmp_path / "gino_metadata.msgpack"
+    meta = load_msgpack(meta_path)
+    assert meta["fno_domain_padding"] == 0.125
+    meta["_version"] = saved_version
+    save_msgpack(meta, meta_path)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        loaded, restored = GINO.from_checkpoint(tmp_path, "gino", params)
+    assert loaded.fno_domain_padding == expected

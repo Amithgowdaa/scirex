@@ -155,7 +155,7 @@ class GINOConfig(ModelConfig):
     fno_ada_in_features: int = 32
     fno_factorization: str | None = "tucker"
     fno_rank: float = 0.4
-    fno_domain_padding: float = 0.125
+    fno_domain_padding: float = 0.0
     fno_channel_mlp_expansion: float = 1.0
     fno_resolution_scaling_factor: int = 1
 
