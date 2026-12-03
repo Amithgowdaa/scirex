@@ -134,8 +134,6 @@ def native_neighbor_search(
     """
     nbr_dict = {}
 
-    dists = jnp.linalg.norm(queries[:, None, :] - data[None, :, :], axis=-1)
-
     # compute pairwise distances
 
     subtraction = queries[:, None, :] - data[None, :, :]

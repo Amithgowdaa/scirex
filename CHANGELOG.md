@@ -59,6 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no weighting function, multiplied each kernel term by the squared distance and summed
   instead of averaging over the neighbourhood. Models without `gno_weighting_function`,
   which include every released benchmark, are unchanged.
+- `native_neighbor_search` now returns the correct `neighbors_index`: the data index of
+  every neighbour, query by query. It previously returned a wrong list of the right length
+  (for four collinear points one unit apart and radius 1.1, `[0, 1, 2, 1, 2, 3, 0, 0, 0, 0]`
+  instead of `[0, 1, 0, 1, 2, 1, 2, 3, 2, 3]`); `neighbors_row_splits` and `weights` were
+  correct. `NeighborSearch`, `kdtree_neighbor_search` and the benchmarks use other
+  searches and are unaffected.
 
 ## [1.0.0] - 2026-11-12
 
