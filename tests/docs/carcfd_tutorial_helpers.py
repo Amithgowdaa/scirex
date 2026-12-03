@@ -12,6 +12,7 @@ and the benchmark's own loader can read it.
 
 import importlib.util
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +34,24 @@ def load_script(name: str):
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def loaded_tutorial(name: str) -> Iterator:
+    """Yield ``load_script(name)``, then put ``jax_enable_x64`` back as it was.
+
+    The Car-CFD tutorials turn ``jax_enable_x64`` on when imported, because the
+    committed runs used it. JAX's configuration is process-wide, so without the
+    restore every later test on the same worker ran with float64 as the default
+    dtype, and the tolerances in ``tests/tolerances.py`` tightened to float64
+    values for float32 results.
+    """
+    import jax
+
+    x64_before = bool(jax.config.read("jax_enable_x64"))
+    try:
+        yield load_script(name)
+    finally:
+        jax.config.update("jax_enable_x64", x64_before)
 
 
 def fake_car_cfd(root: Path, n_train: int = 4, n_test: int = 2) -> Path:

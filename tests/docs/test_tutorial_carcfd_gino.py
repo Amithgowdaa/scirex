@@ -26,7 +26,7 @@ import jax.numpy as jnp
 
 from tests.docs.carcfd_tutorial_helpers import (
     fake_car_cfd,
-    load_script,
+    loaded_tutorial,
     max_diff,
 )
 
@@ -35,7 +35,7 @@ RES = 16  # latent grid of the comparisons (the smoke size's)
 
 @pytest.fixture(scope="module")
 def tutorial():
-    return load_script("carcfd_gino")
+    yield from loaded_tutorial("carcfd_gino")
 
 
 @pytest.fixture(scope="module")

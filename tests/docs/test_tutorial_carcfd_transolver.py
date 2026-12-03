@@ -24,12 +24,12 @@ pytest.importorskip("open3d")
 import jax
 import jax.numpy as jnp
 
-from tests.docs.carcfd_tutorial_helpers import fake_car_cfd, load_script, max_diff
+from tests.docs.carcfd_tutorial_helpers import fake_car_cfd, loaded_tutorial, max_diff
 
 
 @pytest.fixture(scope="module")
 def tutorial():
-    return load_script("carcfd_transolver")
+    yield from loaded_tutorial("carcfd_transolver")
 
 
 @pytest.fixture(scope="module")
