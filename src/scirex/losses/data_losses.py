@@ -31,7 +31,8 @@ class LpLoss:
         we scale the matrix norm by quadrature weights along each spatial dimension.
 
         If no quadrature is passed at a call to LpLoss, we assume a regular
-        discretization and take `1 / measure` as the quadrature weights.
+        discretization and take `measure / n` as the quadrature weight of a
+        dimension with `n` points.
 
     Parameters
     ----------
@@ -265,7 +266,29 @@ class H1Loss:
         we scale the matrix norm by quadrature weights along each spatial dimension.
 
         If no quadrature is passed at a call to H1Loss, we assume a regular
-        discretization and take `1 / measure` as the quadrature weights.
+        discretization and take `measure / n` as the quadrature weight of a
+        dimension with `n` points.
+
+    !!! note "Grid spacing of the finite differences"
+        The finite differences divide by the same per-dimension constant as the
+        quadrature: `h = measure / n` for `n` points along that dimension, or the
+        `quadrature` passed at call time. This is the spacing of a periodic grid
+        of `n` points on a domain of length `measure`. On a non-periodic grid
+        whose `n` points include both end points, the node spacing is
+        `measure / (n - 1)`, so with `periodic_in_* = False` the derivatives are
+        `n / (n - 1)` times the node-spacing derivatives (1.067 at `n = 16`,
+        1.016 at `n = 64`). The convention is inherited from neuraloperator's
+        `H1Loss` and kept for comparability with it.
+
+        To use the node spacing `L / (n - 1)` of a grid on `[0, L]`, pass
+        `measure = L * n / (n - 1)` at construction, or
+        `quadrature = L / (n - 1)` per call. A scalar `quadrature` applies to
+        every dimension, so for `d > 1` pass one value per dimension. Either
+        choice changes the derivative terms, and so the values of both `rel`
+        and `abs`. It also multiplies the quadrature weight `prod(h)` by
+        `n / (n - 1)` per dimension. That weight does not enter `rel` and
+        `__call__`. It scales the squared `abs` norm, on top of the change in
+        the derivative terms.
 
     Parameters
     ----------

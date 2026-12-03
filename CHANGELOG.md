@@ -111,6 +111,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parameters before the step, as in `torch.optim.AdamW`, where neuraloperator applies it
   after the Adam step. The docstrings, `doc/user_guide/complex_optimisers.md` and the
   tutorials now state this. The optimiser itself is unchanged.
+- `H1Loss` docstring: it now states that the finite differences use the spacing
+  `measure / n`, the spacing of a periodic grid. With `periodic_in_* = False` on a grid
+  whose `n` points include both end points, this makes the derivatives `n / (n - 1)`
+  times the node-spacing ones (1.067 at `n = 16`), a convention inherited from
+  neuraloperator. The note shows how to get the node spacing `L / (n - 1)` by passing
+  `measure = L * n / (n - 1)` or `quadrature = L / (n - 1)`. The loss is unchanged.
 
 ## [1.0.0] - 2026-11-12
 
