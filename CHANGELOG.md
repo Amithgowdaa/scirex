@@ -201,6 +201,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   computed in two passes as without a mask. A statistic with no included entries gets
   mean 0 and std 0 instead of NaN. Normalizers without a mask are unchanged; no released
   benchmark uses a mask.
+- `UnitGaussianNormalizer.partial_fit` (and `from_dataset`, which uses it) now returns the
+  population std (ddof 0), the same as `fit`, so fitting the data in one or several
+  batches gives the same statistics. Before, it multiplied the std by `n / (n - 1)`
+  instead of the variance, which is neither the population nor the sample std; with
+  20 values the std came out 5.3% above that of `fit`. For the Car-CFD pressure
+  normaliser, fitted on about 2.2 million values, the std changes by a factor
+  1 - 4.4e-7, and no reported result changes. The batches are now merged through their
+  centred second moments, which keeps the std precise when the mean is large compared
+  with the std; for float32 data with std 1.0 and mean 1e4 the old merge returned 2.8.
 
 ## [1.0.0] - 2026-11-12
 

@@ -214,12 +214,10 @@ def load_cars(data_dir: Path, n_train: int, n_test: int, latent_res: int) -> dic
     d_min = min(c["sdf"].min() for c in cars[:n_train])
     d_max = max(c["sdf"].max() for c in cars[:n_train])
     press = np.stack(raw_press).astype(np.float32)
-    # One scalar mean and std over every stored entry of every loaded car. The
-    # benchmark's streaming normaliser ends with sqrt(var) * N / (N - 1); the
-    # same factor is used here (it changes the std by 4e-7 at full size).
-    n = press.size
+    # One scalar mean and std (population, ddof 0) over every stored entry of
+    # every loaded car, as the benchmark's streaming normaliser computes them.
     mean = press.mean(dtype=np.float64)
-    std = np.sqrt(press.var(dtype=np.float64)) * n / (n - 1)
+    std = press.std(dtype=np.float64)
     for car, p in zip(cars, press):
         sdf = (car.pop("sdf") - d_min) / (d_max - d_min)
         car["sdf"] = ((1 - 1e-6) * sdf + 1e-6)[..., None]

@@ -91,9 +91,52 @@ def test_UnitGaussianNormalizer_incremental_update() -> None:
     assert jnp.allclose(x_unnormalized, x, atol=1e-4)
     assert jnp.mean(x_normalized) <= EPS
     assert (jnp.std(x_normalized) - 1) <= EPS
-    # incremental mean matches the analytic mean (std uses an unbiased
-    # correction, so it is only checked through the ~unit-std assertion above)
+    # incremental mean matches the analytic mean
     assert jnp.allclose(normalizer.mean, mean, atol=1e-4)
+
+
+def test_partial_fit_matches_fit() -> None:
+    """partial_fit over several batches gives the same mean and population
+    std (ddof 0) as fit on the concatenated data."""
+    x = jax.random.normal(jax.random.PRNGKey(4), (4, 5)) * 2.0 + 3.0
+    full = UnitGaussianNormalizer.create(axis=(0, 1)).fit(x)
+    for batch_size in (1, 3):
+        incremental = UnitGaussianNormalizer.create(axis=(0, 1)).partial_fit(
+            x, batch_size=batch_size
+        )
+        assert incremental.n_elements == full.n_elements == 20
+        assert jnp.allclose(incremental.mean, full.mean, rtol=1e-6)
+        assert jnp.allclose(incremental.std, full.std, rtol=1e-5)
+        assert jnp.allclose(incremental.std, jnp.std(x), rtol=1e-5)
+
+
+def test_partial_fit_matches_fit_uneven_batches() -> None:
+    """7 samples in batches of 3 (3 + 3 + 1) give the same statistics as fit,
+    with and without a mask."""
+    x = jax.random.normal(jax.random.PRNGKey(5), (7, 4)) * 2.0 + 3.0
+    for mask in (None, jnp.array([1, 1, 0, 1])):
+        full = UnitGaussianNormalizer.create(axis=(0, 1), mask=mask).fit(x)
+        incremental = UnitGaussianNormalizer.create(axis=(0, 1), mask=mask).partial_fit(
+            x, batch_size=3
+        )
+        assert jnp.array_equal(incremental.n_elements, full.n_elements)
+        assert jnp.allclose(incremental.mean, full.mean, rtol=1e-6)
+        assert jnp.allclose(incremental.std, full.std, rtol=1e-5)
+
+
+@pytest.mark.parametrize("masked", [False, True])
+@pytest.mark.parametrize("offset", [300.0, 1e4])
+def test_partial_fit_std_with_large_mean(offset: float, masked: bool) -> None:
+    """The merged std keeps its precision when the mean is large compared with
+    the std (here std 1)."""
+    rng = np.random.default_rng(1)
+    data = (rng.standard_normal((16, 1000)) + offset).astype(np.float32)
+    mask = jnp.ones((1000,)) if masked else None
+    normalizer = UnitGaussianNormalizer.create(axis=(0, 1), mask=mask).partial_fit(
+        jnp.asarray(data), batch_size=4
+    )
+    expected = np.std(data.astype(np.float64))
+    assert np.allclose(np.asarray(normalizer.std), expected, rtol=1e-4)
 
 
 def test_partial_fit_skips_empty_batch() -> None:
@@ -239,6 +282,21 @@ def test_UnitGaussianNormalizer_masked_empty_channel_is_finite() -> None:
         assert normalizer.mean[0, 1, 0] == 0.0
         assert normalizer.std[0, 1, 0] == 0.0
         assert jnp.all(jnp.isfinite(normalizer.transform(data)))
+
+
+def test_UnitGaussianNormalizer_masked_partial_fit_std_matches_fit() -> None:
+    """Masked partial_fit over several batches gives the population std of the
+    valid entries, as masked fit does."""
+    data = jnp.array([[1.0, 2.0, 99.0], [3.0, 4.0, 99.0], [5.0, 6.0, 99.0]])
+    mask = jnp.array([1, 1, 0])
+    full = UnitGaussianNormalizer.create(axis=(0, 1), mask=mask).fit(data)
+    incremental = UnitGaussianNormalizer.create(axis=(0, 1), mask=mask).partial_fit(
+        data, batch_size=1
+    )
+    # valid entries 1..6: mean 3.5, population variance 35/12
+    assert jnp.allclose(incremental.mean, 3.5, rtol=1e-6)
+    assert jnp.allclose(incremental.std, jnp.sqrt(35.0 / 12.0), rtol=1e-5)
+    assert jnp.allclose(incremental.std, full.std, rtol=1e-5)
 
 
 def test_UnitGaussianNormalizer_masked_incremental_runs() -> None:

@@ -244,12 +244,10 @@ def load_cars(data_dir: Path, n_train: int, n_test: int) -> dict:
     press = np.stack(
         [np.load(car_folder(data_dir, i) / "press.npy") for i in ids]
     ).astype(np.float32)
-    # One scalar mean and std over every stored entry of every loaded car. The
-    # benchmark's streaming normaliser ends with sqrt(var) * N / (N - 1); the
-    # same factor is used here (it changes the std by 4e-7 at full size).
-    n = press.size
+    # One scalar mean and std (population, ddof 0) over every stored entry of
+    # every loaded car, as the benchmark's streaming normaliser computes them.
     mean = press.mean(dtype=np.float64)
-    std = np.sqrt(press.var(dtype=np.float64)) * n / (n - 1)
+    std = press.std(dtype=np.float64)
     for car, p in zip(cars, press):
         car["press"] = ((p - mean) / (std + 1e-7))[KEEP].astype(np.float32)
     print(

@@ -103,7 +103,12 @@ class UnitGaussianNormalizer:
     def partial_fit(
         self, data_batch: jnp.ndarray, batch_size: int = 1
     ) -> "UnitGaussianNormalizer":
-        """Incrementally fits the normalizer and returns the updated instance."""
+        """Fit `data_batch` in chunks and return the updated normalizer.
+
+        The samples along axis 0 are taken `batch_size` at a time and merged
+        into the running statistics, so the result matches `fit` on all of
+        `data_batch` up to round-off, for any `batch_size`.
+        """
         if 0 in data_batch.shape:
             return self
 
@@ -178,7 +183,10 @@ class UnitGaussianNormalizer:
         """Merge the statistics of `data_batch` into the existing ones.
 
         Requires statistics from an earlier `update_mean_std` call (as in
-        `partial_fit`).
+        `partial_fit`). The batch statistics are computed in two passes by
+        `update_mean_std` and merged through the centred second moments
+        (Chan et al.), so the result keeps its precision when the mean is
+        large compared with the std.
 
         Parameters
         ----------
@@ -190,42 +198,30 @@ class UnitGaussianNormalizer:
         UnitGaussianNormalizer
             A new normalizer with the combined statistics and element count.
         """
-        assert self.mean is not None and self.squared_mean is not None, (
+        assert (
+            self.mean is not None
+            and self.std is not None
+            and self.squared_mean is not None
+        ), (
             "Error: incremental_update_mean_std requires stats from a prior"
             " update_mean_std call (reached via partial_fit once n_elements > 0)"
         )
-        n_elements: int | jnp.ndarray
-        if self.mask is None:
-            n_elements = count_tensor_params(data_batch, self.axis)
-            axis = self.axis
-            masked_data = data_batch
-        else:
-            assert self.axis is not None, (
-                "Error: axis must be provided (via create()) whenever mask is set,"
-                " since masked reduction needs to know which axes to reduce over"
-            )
-            axis = self.axis
-            valid = jnp.broadcast_to(self.mask != 0, data_batch.shape)
-            n_elements = jnp.sum(valid, axis=axis, keepdims=True)
-            masked_data = jnp.where(valid, data_batch, 0.0)
-
-        total_elements = self.n_elements + n_elements
+        batch = self.update_mean_std(data_batch)
+        assert batch.std is not None and batch.squared_mean is not None
+        n_a, n_b = self.n_elements, batch.n_elements
+        total_elements = n_a + n_b
         # At least 1, so that a statistic with no included entries stays finite.
         n_safe = jnp.maximum(total_elements, 1)
+        frac_b = n_b / n_safe
 
-        mean = (1.0 / n_safe) * (
-            self.n_elements * self.mean + jnp.sum(masked_data, axis=axis, keepdims=True)
-        )
-        squared_mean = (1.0 / n_safe) * (
-            self.n_elements * self.squared_mean
-            + jnp.sum(masked_data**2, axis=axis, keepdims=True)
-        )
-
-        # jnp.maximum avoids negative sqrt input from float precision limits
-        variance = jnp.maximum(0.0, squared_mean - mean**2)
-        std = jnp.sqrt(variance) * (
-            total_elements / jnp.maximum(1.0, total_elements - 1)
-        )
+        delta = batch.mean - self.mean
+        mean = self.mean + delta * frac_b
+        squared_mean = (n_a * self.squared_mean + n_b * batch.squared_mean) / n_safe
+        # Sum of squared deviations from the combined mean; dividing by the
+        # element count gives the population std (ddof 0), as in
+        # update_mean_std, so partial_fit over any split matches fit.
+        m2 = n_a * self.std**2 + n_b * batch.std**2 + delta**2 * n_a * frac_b
+        std = jnp.sqrt(m2 / n_safe)
 
         return self.replace(  # type: ignore[attr-defined]
             mean=mean, squared_mean=squared_mean, std=std, n_elements=total_elements
