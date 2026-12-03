@@ -256,6 +256,7 @@ class IncrementalDataProcessor(nn.Module):
         self.epoch_gap = epoch_gap
         self.verbose = verbose
         self.epoch = 0
+        self.training = True
         self.model: nn.Module | None = None
 
         self.current_index = 0
@@ -349,13 +350,18 @@ class IncrementalDataProcessor(nn.Module):
         return data_dict
 
     def postprocess(
-        self, output: jnp.ndarray, data_dict: dict, training: bool = True
+        self, output: jnp.ndarray, data_dict: dict, training: bool | None = None
     ) -> tuple[jnp.ndarray, dict]:
-        y = data_dict["y"]
-        if self.out_normalizer and not training:
+        """Post-process model output: denormalize it during evaluation.
+
+        The target ``y`` is returned as is: ``preprocess`` normalizes it only
+        in training, so in evaluation it is already in physical units.
+        If ``training`` is None (default), ``self.training`` is used, as in
+        ``DefaultDataProcessor``.
+        """
+        use_training = training if training is not None else self.training
+        if self.out_normalizer and not use_training:
             output = self.out_normalizer.inverse_transform(output)
-            y = self.out_normalizer.inverse_transform(y)
-        data_dict["y"] = y
         return output, data_dict
 
     def __call__(

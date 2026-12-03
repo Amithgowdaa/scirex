@@ -237,9 +237,9 @@ def test_incremental_preprocess_applies_input_normalizer() -> None:
 
 
 def test_incremental_postprocess_denormalizes_in_eval() -> None:
-    """postprocess inverse-transforms output and y with out_normalizer in eval."""
+    """In eval, postprocess denormalizes the output and leaves y in physical units."""
     out_normalizer = UnitGaussianNormalizer(
-        mean=jnp.zeros((1, 2, 1, 1)), std=jnp.ones((1, 2, 1, 1)), eps=1e-5
+        mean=jnp.full((1, 2, 1, 1), 10.0), std=jnp.full((1, 2, 1, 1), 2.0), eps=0.0
     )
     proc = IncrementalDataProcessor(
         in_normalizer=None,
@@ -249,11 +249,54 @@ def test_incremental_postprocess_denormalizes_in_eval() -> None:
         dataset_indices=[2, 3],
         epoch_gap=10,
     )
-    out = jnp.ones((1, 2, 16, 16))
-    data = {"x": jnp.ones((1, 2, 16, 16)), "y": jnp.ones((1, 2, 16, 16))}
+    out = jnp.ones((1, 2, 16, 16))  # normalized 1.0 -> 10 + 2 * 1 = 12
+    data = {"x": jnp.ones((1, 2, 16, 16)), "y": jnp.full((1, 2, 16, 16), 12.0)}
     result, returned = proc.postprocess(out, data, training=False)
-    assert result.shape == out.shape
-    assert "y" in returned
+    assert jnp.array_equal(result, jnp.full((1, 2, 16, 16), 12.0))
+    assert jnp.array_equal(returned["y"], jnp.full((1, 2, 16, 16), 12.0))
+
+
+def test_incremental_eval_call_matches_default_processor() -> None:
+    """An eval __call__ returns the same output and y as DefaultDataProcessor."""
+    out_normalizer = UnitGaussianNormalizer(
+        mean=jnp.full((1, 1, 1, 1), 10.0), std=jnp.full((1, 1, 1, 1), 2.0), eps=0.0
+    )
+    y_true = jnp.full((1, 1, 4, 4), 12.0)
+    incremental = IncrementalDataProcessor(
+        out_normalizer=out_normalizer,
+        subsampling_rates=[1],
+        dataset_resolution=4,
+        dataset_indices=[2, 3],
+    ).wrap(_CallableModel())
+    default = DefaultDataProcessor(out_normalizer=out_normalizer).wrap(_CallableModel())
+    x = jnp.full((1, 1, 4, 4), 0.5)  # model output 1.0 -> 12.0 after decoding
+    out_inc, data_inc = incremental({"x": x, "y": y_true}, training=False)
+    out_def, data_def = default({"x": x, "y": y_true}, training=False)
+    assert jnp.array_equal(out_inc, out_def)
+    assert jnp.array_equal(data_inc["y"], data_def["y"])
+    assert jnp.array_equal(data_inc["y"], y_true)
+
+
+def test_incremental_trainer_style_eval_decodes_output() -> None:
+    """Eval as the Trainer runs it decodes the output: postprocess has no flag."""
+    out_normalizer = UnitGaussianNormalizer(
+        mean=jnp.zeros((1, 1, 1, 1)), std=jnp.full((1, 1, 1, 1), 2.0), eps=0.0
+    )
+    proc = IncrementalDataProcessor(
+        out_normalizer=out_normalizer,
+        subsampling_rates=[1],
+        dataset_resolution=4,
+        dataset_indices=[2, 3],
+    )
+    # without eval(), Trainer.evaluate sets an existing `training` attribute
+    assert proc.training is True
+    proc.training = False
+    y_true = jnp.full((1, 1, 4, 4), 4.0)
+    sample = proc.preprocess({"x": jnp.ones((1, 1, 4, 4)), "y": y_true})
+    perfect = jnp.full((1, 1, 4, 4), 2.0)  # y_true in normalised units
+    out, sample = proc.postprocess(perfect, sample)
+    assert jnp.array_equal(sample["y"], y_true)
+    assert jnp.array_equal(out, y_true)
 
 
 def test_incremental_to_sets_device() -> None:

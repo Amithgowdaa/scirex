@@ -71,6 +71,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so an int rate of 2 on 16×16 data gave 8×16 instead of 8×8, and a per-axis list such as
   `[2, 2]` was rejected. Per-axis rates may now also be given as a tuple. Loading without
   subsampling (the default) and data stored with an explicit channel axis are unchanged.
+- `IncrementalDataProcessor.postprocess` no longer inverse-transforms the target `y` in
+  evaluation. `preprocess` normalises `y` only in training, so the evaluation target was
+  de-normalised a second time (mean 10, std 2: a true value of 12 was returned as 34),
+  and evaluation losses compared the decoded prediction against a wrong target. It now
+  matches `DefaultDataProcessor`: only the model output is decoded. As in
+  `DefaultDataProcessor`, `postprocess` called without `training` now follows the
+  processor's `training` attribute, which starts as `True`. The `Trainer` sets it to
+  `False` for evaluation and calls `postprocess(out, sample)`, so its evaluation now
+  decodes the output instead of comparing it, still normalised, against the physical
+  target (before, the attribute was not set at construction and `preprocess` raised an
+  `AttributeError` unless the user set it). Training is unchanged.
 
 ## [1.0.0] - 2026-11-12
 
