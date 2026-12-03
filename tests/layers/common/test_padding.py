@@ -15,9 +15,11 @@ from typing import cast
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from scirex.layers.common.padding import DomainPadding
+from scirex.layers.common.resample import resample
 
 
 def _available_backends() -> list[str]:
@@ -163,3 +165,72 @@ def test_DomainPadding_cache_hit(backend: str) -> None:
             cast(jnp.ndarray, padder.apply(variables, data, method=pad_twice)),
         )
         assert p1.shape == p2.shape
+
+
+@pytest.mark.parametrize(
+    "size,frac,factor,out_size",
+    [
+        (64, 0.25, 2, 128),
+        (30, 0.1, 3, 90),
+        (13, 0.2, 2, 26),
+        (20, 0.2, 0.5, 10),
+        (8, 0.1, 0.5, 4),
+        (8, 0.1, 1.5, 12),
+    ],
+)
+def test_DomainPadding_unpad_with_resolution_scaling(
+    size: int, frac: float, factor: float, out_size: int
+) -> None:
+    """unpad removes exactly the padding when the layers in between rescale.
+
+    The padded input is rescaled by `factor` (repetition upsamples, striding
+    downsamples, other factors interpolate), so unpad must return as many
+    points as rescaling the original gives. When the padding is a whole number
+    of rescaled points, the values must match the rescaled original too.
+    Regression test: unpad estimated the original size as s/(1 + 2*frac*factor)
+    and cropped (s - orig)//2, so size 64, frac 0.25, factor 2 returned 96
+    points from index 8 instead of 128 points from index 0. For non-integer
+    factors it removed round(factor*pad) points per side, so size 8, frac 0.1
+    returned 5 points instead of 4 at factor 0.5 and 11 instead of 12 at 1.5.
+    """
+    x = jnp.arange(size, dtype=jnp.float32).reshape(1, 1, size)
+    padder = DomainPadding(domain_padding=frac, resolution_scaling_factor=factor)
+
+    def rescale(v: jnp.ndarray) -> jnp.ndarray:
+        if float(factor).is_integer():
+            return jnp.repeat(v, int(factor), axis=-1)
+        if float(1 / factor).is_integer():
+            return v[..., :: int(1 / factor)]
+        return resample(v, factor, -1)
+
+    def pad_rescale_unpad(module: DomainPadding, v: jnp.ndarray) -> jnp.ndarray:
+        return module.unpad(rescale(module.pad(v)))
+
+    out = cast(jnp.ndarray, padder.apply({}, x, method=pad_rescale_unpad))
+    assert out.shape == (1, 1, out_size)
+    if float(factor * round(frac * size)).is_integer():
+        np.testing.assert_array_equal(np.asarray(out), np.asarray(rescale(x)))
+
+
+def test_DomainPadding_unpad_to_output_shape() -> None:
+    """With output_shape, unpad keeps the centred window of that shape."""
+    x = jnp.arange(9 * 10, dtype=jnp.float32).reshape(1, 1, 9, 10)
+    padder = DomainPadding(domain_padding=0.25)
+
+    def unpad(module: DomainPadding, v: jnp.ndarray) -> jnp.ndarray:
+        return module.unpad(v, output_shape=(4, 10))
+
+    out = cast(jnp.ndarray, padder.apply({}, x, method=unpad))
+    np.testing.assert_array_equal(np.asarray(out), np.asarray(x[..., 2:6, :]))
+
+
+def test_DomainPadding_unpad_rejects_wrong_output_shape_rank() -> None:
+    """An output_shape with the wrong number of dimensions raises ValueError."""
+    x = jnp.zeros((1, 1, 9, 10), dtype=jnp.float32)
+    padder = DomainPadding(domain_padding=0.25)
+
+    def unpad(module: DomainPadding, v: jnp.ndarray) -> jnp.ndarray:
+        return module.unpad(v, output_shape=(4,))
+
+    with pytest.raises(ValueError, match="one entry per spatial dimension"):
+        padder.apply({}, x, method=unpad)

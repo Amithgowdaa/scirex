@@ -7,6 +7,7 @@
 """Resolution-aware domain padding for non-periodic inputs."""
 
 import logging
+from collections.abc import Sequence
 
 import flax.linen as nn
 import jax
@@ -25,8 +26,9 @@ class DomainPadding(nn.Module):
     domain_padding : float or list or tuple of float
         Typically, between zero and one, percentage of padding to use
         if a list or tuple, make sure if matches the dim of (d1, ..., dN)
-    resolution_scaling_factor : int, optional
-        Resolution scaling factor, by default 1
+    resolution_scaling_factor : float or list, optional
+        Total factor by which the layers between ``pad`` and ``unpad`` scale
+        the resolution, per spatial dimension if a list, by default 1
 
     Notes
     -----
@@ -35,7 +37,7 @@ class DomainPadding(nn.Module):
     """
 
     domain_padding: float | list[float] | tuple[float, ...]
-    resolution_scaling_factor: int | list[int] | None = 1
+    resolution_scaling_factor: float | list[float] | None = 1
 
     def setup(self) -> None:
         if self.resolution_scaling_factor is None:
@@ -131,11 +133,42 @@ class DomainPadding(nn.Module):
 
             return padded
 
-    def unpad(self, x: jax.Array) -> jax.Array:
-        """Remove the padding from padding inputs"""
+    def unpad(
+        self, x: jax.Array, output_shape: Sequence[int] | None = None
+    ) -> jax.Array:
+        """Remove the padding from padded inputs.
+
+        Parameters
+        ----------
+        x : jax.Array
+            Padded input, rescaled by ``resolution_scaling_factor`` since `pad`.
+        output_shape : sequence of int, optional
+            Spatial shape the unpadded output must have, i.e. the shape the
+            layers between `pad` and `unpad` produce from the unpadded input.
+            If given, `x` is cropped to it, centred. If None, the shape is
+            inferred from ``x.shape``, which is exact for integer factors
+            and for a factor above one applied in one step. Below one, several
+            input sizes give the same padded size, and with several layers
+            the per-layer rounding differs from rounding the total factor
+            once, so the inferred shape can be one point off. Callers that
+            know the shape, such as `FNO`, should pass it.
+        """
         # Flax creates a fresh module on every apply(), so the _unpad_indices cache
         # populated during pad() is not available here.  Recompute slices directly.
         resolution = x.shape[2:]
+        if output_shape is not None:
+            if len(output_shape) != len(resolution):
+                raise ValueError(
+                    "output_shape must have one entry per spatial dimension, got"
+                    f" {tuple(output_shape)} for spatial shape {tuple(resolution)}"
+                )
+            crops = [
+                slice((s - t) // 2, (s - t) // 2 + t)
+                for s, t in zip(resolution, output_shape)
+            ]
+            crop_index = (slice(None), slice(None), *crops)
+            return x[crop_index]
+
         domain_padding = self.domain_padding
         if isinstance(domain_padding, float | int):
             domain_padding = [float(domain_padding)] * len(resolution)
@@ -155,25 +188,30 @@ class DomainPadding(nn.Module):
         for s, p_frac, sf in zip(resolution, domain_padding, resolution_scaling_factor):
             if p_frac == 0.0:
                 unpad_list.append(slice(None))
-            elif sf == 1:
-                # No resolution scaling between pad() and unpad(): s is exactly
-                # orig + 2*round(p_frac*orig), which round(s/(1+2*p_frac)) only
-                # approximates (off by at most 1, since round()'s own error is
-                # <1/2). Search that small neighborhood for the exact inverse so
-                # unpad always recovers the resolution pad() actually padded from.
-                naive = round(s / (1 + 2 * p_frac))
-                orig = next(
+                continue
+            # pad() turned an input of size orig into orig + 2*round(p_frac*orig),
+            # and the layers in between scaled that by sf, so
+            # s = round(sf*(orig + 2*round(p_frac*orig))).
+            # round(s/(sf*(1 + 2*p_frac))) only approximates orig, so search
+            # its neighbourhood for the size that pad() actually padded.
+            # The search falls back to that estimate only when no candidate
+            # reproduces s, which happens when the layers round per layer
+            # rather than once for the total factor.
+            naive = round(s / (sf * (1 + 2 * p_frac)))
+            orig = next(
+                (
                     c
-                    for c in range(naive - 2, naive + 3)
-                    if c > 0 and c + 2 * round(p_frac * c) == s
-                )
-                pad = (s - orig) // 2
-                unpad_list.append(slice(pad, pad + orig))
-            else:
-                # reverse: orig ≈ s / (1 + 2*p_frac*sf), pad = (s - orig) // 2
-                orig = round(s / (1 + 2 * p_frac * sf))
-                pad = (s - orig) // 2
-                unpad_list.append(slice(pad, pad + orig))
+                    for c in (naive + d for d in (0, -1, 1, -2, 2))
+                    if c > 0 and round(sf * (c + 2 * round(p_frac * c))) == s
+                ),
+                naive,
+            )
+            # Crop to the size the layers give the unpadded input, centred.
+            # For integer factors this removes round(sf*round(p_frac*orig))
+            # points on each side, as pad() records.
+            target = round(sf * orig)
+            crop = (s - target) // 2
+            unpad_list.append(slice(crop, crop + target))
 
         index: tuple[slice, ...] = (slice(None), slice(None), *unpad_list)
         return x[index]

@@ -6,6 +6,7 @@
 
 """Fourier Neural Operator (FNO)."""
 
+import math
 import warnings
 from collections.abc import Callable
 from functools import partialmethod
@@ -13,6 +14,7 @@ from typing import Any
 
 import flax.linen as nn
 
+from .._internal.scaling import validate_scaling_factor
 from ..layers.blocks.fno_block import FNOBlocks
 from ..layers.blocks.spectral_convolution import SpectralConv
 from ..layers.common.channel_mlp import ChannelMLP
@@ -271,6 +273,11 @@ class FNO(BaseModel, name="FNO"):
                               expected one of 'grid', GridEmbeddingND"
             )
 
+        # Per-layer scaling factors per dimension, None without scaling.
+        self._layer_scaling = validate_scaling_factor(
+            self.resolution_scaling_factor, n_dim, self.n_layers
+        )
+
         ## Domain padding
         # Submodule stored under _domain_padding_module to avoid
         # overwriting class field.
@@ -281,9 +288,17 @@ class FNO(BaseModel, name="FNO"):
             (isinstance(_dp, list | tuple) and sum(_dp) > 0)
             or (isinstance(_dp, float | int) and _dp > 0)
         ):
+            # unpad() runs after all the FNO blocks, so it needs the total
+            # scaling of the blocks per dimension, not the per-layer factor.
+            _total_rsf: list[float] | None = None
+            if self._layer_scaling is not None:
+                _total_rsf = [
+                    math.prod(layer[d] for layer in self._layer_scaling)
+                    for d in range(n_dim)
+                ]
             self._domain_padding_module = DomainPadding(
                 domain_padding=_dp,
-                resolution_scaling_factor=self.resolution_scaling_factor,
+                resolution_scaling_factor=_total_rsf,
             )
         else:
             self._domain_padding_module = None
@@ -387,6 +402,10 @@ class FNO(BaseModel, name="FNO"):
             * If tuple, specifies the output-shape of the **last** FNO Block
 
             * If tuple list, specifies the exact output-shape of each FNO Block
+
+            Not supported together with ``domain_padding``: the shapes then
+            apply to the padded domain, and the final unpad does not recover
+            the requested shape.
         """
         if kwargs:
             warnings.warn(
@@ -407,14 +426,21 @@ class FNO(BaseModel, name="FNO"):
 
         x = self.lifting(x)
 
+        unpad_shape: list[int] | None = None
         if self._domain_padding_module is not None:
+            if all(s is None for s in output_shape):
+                # Spatial shape the blocks give the unpadded input, rounded per
+                # layer as the blocks do, so unpad() returns exactly that shape.
+                unpad_shape = list(x.shape[2:])
+                for layer in self._layer_scaling or []:
+                    unpad_shape = [round(n * f) for n, f in zip(unpad_shape, layer)]
             x = self._domain_padding_module.pad(x)
 
         for layer_idx in range(self.n_layers):
             x = self.fno_blocks(x, layer_idx, output_shape=output_shape[layer_idx])
 
         if self._domain_padding_module is not None:
-            x = self._domain_padding_module.unpad(x)
+            x = self._domain_padding_module.unpad(x, output_shape=unpad_shape)
 
         x = self.projection(x)
 

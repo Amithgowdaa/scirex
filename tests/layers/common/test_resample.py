@@ -13,6 +13,7 @@ extended with CPU and GPU backend parametrization.
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from scirex.layers.common.resample import iterative_resample, resample
@@ -89,7 +90,7 @@ def test_iterative_resample_list_axis_scalar_scale(backend: str) -> None:
         key = jax.random.PRNGKey(3)
         a = jax.random.normal(key, (4, 8, 10), dtype=jnp.float32)
         b = iterative_resample(a, 2.0, [-2, -1])
-        assert b.shape == (4, 8, 40)
+        assert b.shape == (4, 16, 20)
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
@@ -100,7 +101,7 @@ def test_iterative_resample_list_axis_list_scale(backend: str) -> None:
         key = jax.random.PRNGKey(4)
         a = jax.random.normal(key, (4, 8, 10), dtype=jnp.float32)
         b = iterative_resample(a, [2.0, 3.0], [-2, -1])
-        assert b.shape == (4, 8, 60)
+        assert b.shape == (4, 16, 30)
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
@@ -133,3 +134,47 @@ def test_iterative_resample_raises_length_mismatch(backend: str) -> None:
         a = jax.random.normal(key, (2, 4, 8, 10), dtype=jnp.float32)
         with pytest.raises(Exception):
             iterative_resample(a, [2.0, 3.0, 4.0], [-2, -1])
+
+
+# ---------------------------------------------------------------------------
+# align_corners=True interpolation (1D linear, 2D bicubic)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("old,new", [(5, 9), (9, 5), (4, 11), (7, 3)])
+def test_resample_1d_linear_ramp_is_exact(old: int, new: int) -> None:
+    """Linear interpolation with align_corners=True reproduces a linear ramp.
+
+    Regression test: resample used the half-pixel convention, so a ramp on 5
+    points upsampled to 9 gave [0, 0.028, 0.167, ...] instead of [0, 0.125, ...].
+    """
+    ramp = jnp.linspace(-1.0, 2.0, old)[None, None, :]
+    out = resample(ramp, new / old, [2], output_shape=(new,))
+    np.testing.assert_allclose(
+        np.asarray(out[0, 0]), np.linspace(-1.0, 2.0, new), atol=1e-6
+    )
+
+
+def test_resample_2d_bicubic_align_corners() -> None:
+    """Bicubic interpolation with align_corners=True.
+
+    Upsampling 5 -> 9 keeps every input sample at the even output points and
+    downsampling 9 -> 5 returns them. Along a linear ramp, the midpoints with
+    four interior neighbours are exact; the midpoint next to each boundary
+    repeats the edge sample in place of the ramp's extension, which shifts it by
+    w = -0.09375, the cubic weight of that sample at fraction 1/2 (hand-computed;
+    PyTorch gives the same values).
+    """
+    key = jax.random.PRNGKey(0)
+    a = jax.random.normal(key, (2, 3, 5, 5), dtype=jnp.float32)
+    up = resample(a, 2.0, [2, 3], output_shape=(9, 9))
+    np.testing.assert_allclose(np.asarray(up[..., ::2, ::2]), a, atol=1e-6)
+    down = resample(up, 0.5, [2, 3], output_shape=(5, 5))
+    np.testing.assert_allclose(np.asarray(down), a, atol=1e-6)
+
+    ramp = jnp.broadcast_to(jnp.arange(5.0)[:, None], (5, 5))[None, None]
+    col = np.asarray(resample(ramp, 2.0, [2, 3], output_shape=(9, 9))[0, 0, :, 0])
+    w = -0.09375
+    np.testing.assert_allclose(
+        col, [0, 0.5 + w, 1, 1.5, 2, 2.5, 3, 3.5 - w, 4], atol=1e-6
+    )

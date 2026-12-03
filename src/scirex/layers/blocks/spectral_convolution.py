@@ -54,6 +54,30 @@ class JAXTuckerTensor:
         return JAXTuckerTensor(self.core, new_factors)
 
 
+def _resize_centred_spectrum(
+    x: jnp.ndarray, axes: Sequence[int], sizes: Sequence[int]
+) -> jnp.ndarray:
+    """Zero-pad or crop fftshift-ed axes of a spectrum to new sizes.
+
+    On an axis of size ``n`` the zero frequency sits at index ``n // 2``. The
+    result keeps every frequency that fits in the new size ``m`` at its new
+    index ``m // 2 + k``, pads the rest with zeros and drops what no longer
+    fits. Axes that keep their size are returned unchanged.
+    """
+    for axis, new in zip(axes, sizes):
+        axis = axis % x.ndim
+        old = x.shape[axis]
+        if new > old:
+            before = new // 2 - old // 2
+            pad_width = [(0, 0)] * x.ndim
+            pad_width[axis] = (before, new - old - before)
+            x = jnp.pad(x, pad_width)
+        elif new < old:
+            first = old // 2 - new // 2
+            x = jax.lax.slice_in_dim(x, first, first + new, axis=axis)
+    return x
+
+
 def _contract_dense(
     x: jnp.ndarray, weight: Any, separable: bool = False
 ) -> jnp.ndarray:
@@ -477,16 +501,19 @@ class SpectralConv(BaseSpectralConv):
         else:
             slices_w = [slice(None), slice(None)]  # in_channels, out_channels
 
+        # Weight row j on a centred axis holds frequency j - max_modes // 2, the
+        # same centring as x below, so the `kept` rows used on a grid coarser
+        # than n_modes (or with n_modes < max_n_modes) start at
+        # max_modes // 2 - kept // 2.
+        centred_slices = []
+        for start, max_modes in zip(starts, self._max_n_modes):
+            kept = max_modes - start
+            first = max_modes // 2 - kept // 2
+            centred_slices.append(slice(first, first + kept))
         if self.complex_data:
-            slices_w += [
-                slice(start // 2, -start // 2) if start else slice(start, None)
-                for start in starts
-            ]
+            slices_w += centred_slices
         else:
-            slices_w += [
-                slice(start // 2, -start // 2) if start else slice(start, None)
-                for start in starts[:-1]
-            ]
+            slices_w += centred_slices[:-1]
             slices_w += [slice(None, -starts[-1]) if starts[-1] else slice(None)]
 
         weight = self.weight[tuple(slices_w)]
@@ -540,6 +567,16 @@ class SpectralConv(BaseSpectralConv):
             mode_sizes_out = output_shape
 
         if dims_to_fft_shift:
+            # Resize the centred axes about the zero frequency before undoing the
+            # shift, so that the inverse FFT below sees the new size on these
+            # axes and needs no end padding or truncation, which would misplace
+            # the negative frequencies. For complex data every FFT axis is
+            # centred, including the last.
+            out_fft = _resize_centred_spectrum(
+                out_fft,
+                axes=dims_to_fft_shift,
+                sizes=mode_sizes_out[: len(dims_to_fft_shift)],
+            )
             out_fft = jnp.fft.ifftshift(out_fft, axes=dims_to_fft_shift)
 
         # Inverse FFT

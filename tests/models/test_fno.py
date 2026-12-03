@@ -33,11 +33,13 @@ from collections.abc import Callable
 from math import prod
 from typing import Any, cast
 
+import flax.linen as nn
 import jax
 import jax.numpy as jnp
 import pytest
 
 from scirex.layers.common.embeddings import GridEmbedding2D, GridEmbeddingND
+from scirex.layers.common.padding import DomainPadding
 from scirex.models.fno import FNO, partialclass
 
 # reference CPU-branch sizes
@@ -562,3 +564,63 @@ def test_fno_applies_after_checkpoint_round_trip(tmp_path) -> None:
     model.save_checkpoint(tmp_path, "c", params)
     loaded, restored = FNO.from_checkpoint(tmp_path, "c", params)
     assert bool(jnp.allclose(loaded.apply(restored, x), model.apply(params, x)))
+
+
+@pytest.mark.parametrize(
+    "n_layers,resolution_scaling_factor,size,domain_padding,out_size,crop_start",
+    [
+        (1, 2, 32, 0.25, 64, 16),
+        (2, 2, 32, 0.25, 128, 32),
+        (2, [2, 1], 32, 0.25, 64, 16),
+        (2, [0.5, 2], 32, 0.25, 32, 8),
+        (2, 0.5, 16, 0.1, 4, 0),
+        (2, 1.5, 16, 0.1, 36, 4),
+    ],
+)
+def test_fno_domain_padding_with_resolution_scaling(
+    n_layers: int,
+    resolution_scaling_factor: Any,
+    size: int,
+    domain_padding: float,
+    out_size: int,
+    crop_start: int,
+) -> None:
+    """With domain padding, the output has the size of the unpadded model.
+
+    unpad must also keep the centred region of the blocks' output, starting
+    at `crop_start`. Regression test: unpad used the per-layer factor as if it
+    were the total and cropped with the wrong formula, so
+    FNO(resolution_scaling_factor=2, domain_padding=0.25) on 32 x 32 returned
+    48 x 48 instead of 64 x 64. With non-integer factors it inferred the size
+    from the padded shape, so FNO(n_layers=2, resolution_scaling_factor=0.5,
+    domain_padding=0.1) on 16 x 16 returned 5 x 5 instead of 4 x 4.
+    """
+    kwargs: dict[str, Any] = dict(
+        in_channels=1,
+        out_channels=1,
+        hidden_channels=8,
+        n_modes=(8, 8),
+        n_layers=n_layers,
+        resolution_scaling_factor=resolution_scaling_factor,
+    )
+    x = jax.random.normal(jax.random.PRNGKey(0), (1, 1, size, size))
+    padded = FNO(**kwargs, domain_padding=domain_padding)
+
+    unpad_io: list[tuple[jnp.ndarray, jnp.ndarray]] = []
+
+    def record_unpad(next_fun, args, kwargs, context):  # type: ignore[no-untyped-def]
+        out = next_fun(*args, **kwargs)
+        if isinstance(context.module, DomainPadding) and context.method_name == "unpad":
+            unpad_io.append((args[0], out))
+        return out
+
+    params = padded.init(jax.random.PRNGKey(1), x)
+    with nn.intercept_methods(record_unpad):
+        out = padded.apply(params, x)
+
+    expected = [1, 1, out_size, out_size]
+    assert list(out.shape) == expected
+    assert list(_forward(FNO(**kwargs), x).shape) == expected
+    ((unpad_in, unpad_out),) = unpad_io
+    window = slice(crop_start, crop_start + out_size)
+    assert bool(jnp.array_equal(unpad_out, unpad_in[..., window, window]))

@@ -672,3 +672,196 @@ def test_SpectralConv_real_data_matches_reference(
             want,
             **tolerances.both(rtol=1e-4, atol=1e-5, dtype=out.dtype),
         )
+
+
+# Resolution change and coarse grids
+# ---------------------------------------------------------------------------
+# With every weight set to 1 and no bias, the layer is an ideal low-pass filter
+# that keeps the frequencies -n // 2 ... (n - 1) // 2 on a centred axis and
+# 0 ... n // 2 on the last axis, so a field made of kept Fourier modes passes
+# unchanged and, when the output size changes, comes out sampled on the new grid.
+
+
+def _low_mode_field(shape: tuple[int, int]) -> np.ndarray:
+    """cos(2 pi 3x) + sin(2 pi (2x + y)) + cos(2 pi (y - 3x)) on a periodic grid."""
+    x = np.arange(shape[0])[:, None] / shape[0]
+    y = np.arange(shape[1])[None, :] / shape[1]
+    u = (
+        np.cos(2 * np.pi * 3 * x)
+        + np.sin(2 * np.pi * (2 * x + y))
+        + np.cos(2 * np.pi * (y - 3 * x))
+    )
+    return np.asarray(u, np.float32)[None, None]
+
+
+def _identity_filter(conv: SpectralConv, x: jnp.ndarray) -> Any:
+    variables = conv.init(jax.random.PRNGKey(0), x)
+    params = dict(variables["params"])
+    params["weight"] = jnp.ones_like(params["weight"])
+    return {**variables, "params": params}
+
+
+@pytest.mark.parametrize("enforce_hermitian_symmetry", [True, False])
+@pytest.mark.parametrize(
+    "in_shape,out_shape",
+    [
+        ((32, 32), (64, 64)),
+        ((31, 32), (62, 45)),
+        ((32, 32), (16, 12)),
+        ((33, 30), (20, 21)),
+    ],
+)
+def test_SpectralConv_output_shape_keeps_fourier_modes(
+    in_shape: tuple[int, int],
+    out_shape: tuple[int, int],
+    enforce_hermitian_symmetry: bool,
+) -> None:
+    """A field of kept modes comes out exactly, sampled on the new grid.
+
+    Regression test: the inverse FFT used to pad or truncate the centred axes
+    at their end, which moved the negative frequencies of every axis but the
+    last (cos(2 pi 3x) upsampled 32 -> 64 came out with frequencies 3, 29, -29,
+    -3 instead of 3, -3).
+    """
+    conv = SpectralConv(
+        1,
+        1,
+        n_modes=(8, 8),
+        bias=False,
+        enforce_hermitian_symmetry=enforce_hermitian_symmetry,
+    )
+    x = jnp.asarray(_low_mode_field(in_shape))
+    variables = _identity_filter(conv, x)
+    out = np.asarray(conv.apply(variables, x, output_shape=out_shape))
+    np.testing.assert_allclose(
+        out, _low_mode_field(out_shape), atol=tolerances.atol(1e-5, dtype=out.dtype)
+    )
+
+
+def _complex_low_mode_field(
+    shape: tuple[int, ...], freqs: list[tuple[int, ...]]
+) -> np.ndarray:
+    """Sum of complex Fourier modes exp(2 pi i k . x) on a periodic grid."""
+    grids = np.meshgrid(*[np.arange(n) / n for n in shape], indexing="ij")
+    u = sum(
+        np.exp(2j * np.pi * sum(k_i * g for k_i, g in zip(k, grids, strict=True)))
+        for k in freqs
+    )
+    return np.asarray(u, np.complex64)[None, None]
+
+
+@pytest.mark.parametrize(
+    "in_shape,out_shape,freqs",
+    [
+        ((32,), (64,), [(3,), (-2,), (-4,)]),
+        ((32,), (13,), [(3,), (-2,), (-4,)]),
+        ((32, 24), (48, 30), [(3, 0), (-2, 1), (1, -3), (-4, -4)]),
+        ((32, 24), (17, 13), [(3, 0), (-2, 1), (1, -3), (-4, -4)]),
+    ],
+)
+def test_SpectralConv_complex_data_output_shape_keeps_fourier_modes(
+    in_shape: tuple[int, ...],
+    out_shape: tuple[int, ...],
+    freqs: list[tuple[int, ...]],
+) -> None:
+    """With complex data, a field of kept modes comes out exactly on the new grid.
+
+    Every axis of complex data is centred, the last one included, so it must be
+    resized about the zero frequency too. The fields use negative frequencies on
+    every axis, down to the band edge -n_modes // 2.
+    """
+    conv = SpectralConv(
+        1, 1, n_modes=(8,) * len(in_shape), bias=False, complex_data=True
+    )
+    x = jnp.asarray(_complex_low_mode_field(in_shape, freqs))
+    variables = _identity_filter(conv, x)
+    out = np.asarray(conv.apply(variables, x, output_shape=out_shape))
+    np.testing.assert_allclose(
+        out,
+        _complex_low_mode_field(out_shape, freqs),
+        atol=tolerances.atol(1e-5, dtype=out.real.dtype),
+    )
+
+
+def test_SpectralConv_resolution_scaling_factor_keeps_fourier_modes() -> None:
+    """resolution_scaling_factor=2 upsamples a field of kept modes exactly."""
+    conv = SpectralConv(1, 1, n_modes=(8, 8), bias=False, resolution_scaling_factor=2)
+    x = jnp.asarray(_low_mode_field((32, 32)))
+    out = np.asarray(conv.apply(_identity_filter(conv, x), x))
+    np.testing.assert_allclose(
+        out, _low_mode_field((64, 64)), atol=tolerances.atol(1e-5, dtype=out.dtype)
+    )
+
+
+@pytest.mark.parametrize("n_mode,size", [(8, 5), (8, 3), (6, 5), (7, 4), (7, 5)])
+def test_SpectralConv_coarse_grid_uses_centred_weight_rows(
+    n_mode: int, size: int
+) -> None:
+    """On an axis coarser than n_modes, frequency f uses weight row f + n_mode // 2.
+
+    Weight row j is set to the gain j, so a cosine of frequency f, which uses
+    the rows of +f and -f, comes out scaled by n_mode // 2. Regression test: with
+    an even n_mode and an odd grid size the rows were cut one place too low
+    (gain 3 instead of 4 for n_mode = 8 on 5 points).
+    """
+    conv = SpectralConv(1, 1, n_modes=(n_mode, 8), bias=False)
+    rows = np.arange(size)[:, None] * np.ones((1, 16))
+    x0 = jnp.zeros((1, 1, size, 16), jnp.float32)
+    variables = conv.init(jax.random.PRNGKey(0), x0)
+    weight = np.zeros(variables["params"]["weight"].shape, np.complex64)
+    weight[0, 0] = np.arange(n_mode)[:, None]
+    variables = {**variables, "params": {"weight": jnp.asarray(weight)}}
+    for f in range((size + 1) // 2):  # every frequency below Nyquist
+        u = np.cos(2 * np.pi * f * rows / size).astype(np.float32)
+        out = np.asarray(conv.apply(variables, jnp.asarray(u)[None, None]))[0, 0]
+        np.testing.assert_allclose(
+            out, (n_mode // 2) * u, atol=tolerances.atol(1e-5, dtype=out.dtype)
+        )
+
+
+# Outputs of the 1.0.0 code (v1.0.0; the layer is unchanged up to b5995aaf) for
+# the layers, input and parameters of
+# `test_SpectralConv_same_resolution_matches_1_0_0`.
+_GOLDEN_1_0_0 = {
+    "1d": [
+        0.15929236, 0.34251112, 0.43590558, 0.28546482, 0.0399505, -0.04786566,
+        0.02245107,
+    ],
+    "2d": [
+        0.1859737, 0.21403834, 0.14947088, -0.11296482, -0.03549488, 0.1988762,
+        0.10444055, 0.00583117, 0.09095225, 0.2504831, 0.29870832, 0.23778686,
+        0.23736669, 0.3196215, 0.07157768, -0.10664864, 0.01043497, 0.10640646,
+        -0.0560915, 0.3129102, 0.5791603, 0.42756855, 0.01136388, -0.20604612,
+        0.02016551, -0.03861316, -0.03178991, 0.13957815, 0.27699286, 0.1644035,
+    ],
+}  # fmt: skip
+
+
+def _golden_fill(leaf: jnp.ndarray) -> jnp.ndarray:
+    """Deterministic, RNG-free parameter values."""
+    n = np.arange(leaf.size, dtype=np.float64)
+    v = 0.3 * np.sin(1.7 * n + 0.5)
+    if jnp.iscomplexobj(leaf):
+        v = v + 0.2j * np.cos(0.9 * n)
+    return jnp.asarray(v.reshape(leaf.shape), dtype=leaf.dtype)
+
+
+@pytest.mark.parametrize(
+    "name,n_modes,shape", [("1d", (4,), (1, 1, 7)), ("2d", (4, 4), (1, 1, 5, 6))]
+)
+def test_SpectralConv_same_resolution_matches_1_0_0(
+    name: str, n_modes: tuple[int, ...], shape: tuple[int, ...]
+) -> None:
+    """Without a resolution change, on a grid at least n_modes, the layer
+    reproduces the 1.0.0 outputs, so trained checkpoints are unaffected."""
+    conv = SpectralConv(1, 1, n_modes)
+    x = jnp.asarray(np.sin(np.arange(np.prod(shape)) * 0.7).reshape(shape), jnp.float32)
+    variables = conv.init(jax.random.PRNGKey(0), x)
+    variables = jax.tree_util.tree_map(_golden_fill, variables)
+    out = np.asarray(conv.apply(variables, x)).ravel()
+    np.testing.assert_allclose(
+        out,
+        _GOLDEN_1_0_0[name],
+        rtol=tolerances.rtol(1e-5, dtype=out.dtype),
+        atol=tolerances.atol(dtype=out.dtype),
+    )

@@ -11,7 +11,63 @@ from collections.abc import Sequence
 from typing import cast
 
 import jax.numpy as jnp
-from jax.image import scale_and_translate
+
+# Coefficient of the cubic convolution kernel used by PyTorch's bicubic mode.
+_CUBIC_A = -0.75
+
+
+def _cubic_weights(t: jnp.ndarray) -> list[jnp.ndarray]:
+    """Weights of the samples at offsets -1, 0, 1, 2 for a point at fraction t."""
+    a = _CUBIC_A
+
+    def near(d: jnp.ndarray) -> jnp.ndarray:  # |d| <= 1
+        return ((a + 2) * d - (a + 3)) * d * d + 1
+
+    def far(d: jnp.ndarray) -> jnp.ndarray:  # 1 < |d| < 2
+        return ((a * d - 5 * a) * d + 8 * a) * d - 4 * a
+
+    return [far(t + 1), near(t), near(1 - t), far(2 - t)]
+
+
+def _interpolate_align_corners(
+    x: jnp.ndarray, axis: int, new_size: int, cubic: bool
+) -> jnp.ndarray:
+    """Interpolate `x` along one axis with ``align_corners=True``.
+
+    The first and last samples of the input and output sit at the same
+    positions, so output sample ``i`` lies at input coordinate
+    ``i * (old_size - 1) / (new_size - 1)``. ``cubic=False`` interpolates
+    linearly between the two neighbouring samples; ``cubic=True`` uses the
+    cubic convolution kernel of PyTorch's bicubic mode on the four neighbouring
+    samples, repeating the edge sample beyond the boundary. This matches
+    ``F.interpolate(..., align_corners=True)`` with ``mode="linear"`` or,
+    applied to both axes, ``mode="bicubic"``.
+    """
+    axis = axis % x.ndim
+    old_size = x.shape[axis]
+    if new_size == old_size:
+        return x
+    if new_size > 1:
+        coords = jnp.arange(new_size) * ((old_size - 1) / (new_size - 1))
+    else:
+        coords = jnp.zeros((1,))
+    index = jnp.floor(coords).astype(jnp.int32)
+    t = (coords - index).astype(x.dtype)
+    shape = [1] * x.ndim
+    shape[axis] = new_size
+
+    if cubic:
+        offsets = [-1, 0, 1, 2]
+        weights = _cubic_weights(t)
+    else:
+        offsets = [0, 1]
+        weights = [1 - t, t]
+
+    out = jnp.zeros((), dtype=x.dtype)
+    for offset, w in zip(offsets, weights):
+        taps = jnp.take(x, jnp.clip(index + offset, 0, old_size - 1), axis=axis)
+        out = out + taps * w.reshape(shape)
+    return out
 
 
 def resample(
@@ -22,9 +78,10 @@ def resample(
 ) -> jnp.ndarray:
     """A module for generic n-dimentional interpolation.
 
-    For 1D and 2D inputs, the `resample` function uses JAX's built-in spatial
-    interpolators for efficiency, applying linear interpolation for 1D data and
-    bicubic interpolation for 2D data directly in the spatial domain.
+    For 1D and 2D inputs, the `resample` function interpolates directly in the
+    spatial domain, linearly for 1D data and bicubically for 2D data, with
+    ``align_corners=True``: the first and last grid points of the input and the
+    output coincide, as in ``F.interpolate(..., align_corners=True)``.
 
     For 3D or higher-dimensional inputs, the `resample` function switches to a
     spectral interpolation method based on the Fourier transform. The input is
@@ -63,7 +120,7 @@ def resample(
     axis = cast("Sequence[int]", axis)
     res_scale = cast("Sequence[float]", res_scale)
 
-    old_size = x.shape[-len(axis) :]
+    old_size = tuple(x.shape[a] for a in axis)
     if output_shape is None:
         new_size = tuple([int(round(s * r)) for (s, r) in zip(old_size, res_scale)])
     else:
@@ -71,42 +128,13 @@ def resample(
 
     if len(axis) == 1:
         # JAX equivalent of F.interpolate(..., mode="linear", align_corners=True)
-        # jax.image.scale_and_translate works on (batch, spatial..., channels)
-        # x is (batch, channels, spatial) → transpose to (batch, spatial, channels)
-        x_t = jnp.transpose(x, (0, 2, 1))
-        scale = jnp.array([new_size[0] / old_size[0]])
-        translation = jnp.array(
-            [(new_size[0] - 1) / 2 - scale[0] * (old_size[0] - 1) / 2]
-        )
-        out = scale_and_translate(
-            x_t,
-            shape=(x.shape[0], new_size[0], x.shape[1]),
-            spatial_dims=(1,),
-            scale=scale,
-            translation=translation,
-            method="linear",
-        )
-        return jnp.transpose(out, (0, 2, 1))
+        return _interpolate_align_corners(x, axis[0], new_size[0], cubic=False)
 
     if len(axis) == 2:
         # JAX equivalent of F.interpolate(..., mode="bicubic", align_corners=True)
-        x_t = jnp.transpose(x, (0, 2, 3, 1))  # (batch, h, w, channels)
-        scale = jnp.array([new_size[0] / old_size[0], new_size[1] / old_size[1]])
-        translation = jnp.array(
-            [
-                (new_size[0] - 1) / 2 - scale[0] * (old_size[0] - 1) / 2,
-                (new_size[1] - 1) / 2 - scale[1] * (old_size[1] - 1) / 2,
-            ]
-        )
-        out = scale_and_translate(
-            x_t,
-            shape=(x.shape[0], new_size[0], new_size[1], x.shape[1]),
-            spatial_dims=(1, 2),
-            scale=scale,
-            translation=translation,
-            method="bicubic",
-        )
-        return jnp.transpose(out, (0, 3, 1, 2))
+        for ax, n in zip(axis, new_size):
+            x = _interpolate_align_corners(x, ax, n, cubic=True)
+        return x
 
     X = jnp.fft.rfftn(x.astype(jnp.float32), norm="forward", axes=axis)
 
@@ -130,7 +158,10 @@ def resample(
 def iterative_resample(
     x: jnp.ndarray, res_scale: float | list[float], axis: int | list[int]
 ) -> jnp.ndarray:
-    """Resample `x` along one or several axes by spectral interpolation, one axis at a time.
+    """Resample `x` along one or several axes, one axis at a time.
+
+    Each axis goes through the one-axis path of `resample`, which is linear
+    interpolation with ``align_corners=True``.
 
     Parameters
     ----------

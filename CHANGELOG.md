@@ -155,6 +155,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Flax stores a list field as a tuple and `FNO` checked only for a list, so any
   per-dimension value gave no padding; only a scalar fraction worked. Scalar and `None`
   values are unchanged.
+- `SpectralConv` with `resolution_scaling_factor` or `output_shape` now zero-pads or crops
+  the centred (fftshift-ed) axes of the spectrum about the zero frequency before the
+  inverse FFT. The inverse FFT used to pad or truncate them at their end, so on every
+  centred axis (every axis but the last for real data, every axis for complex data) a
+  negative frequency -k landed at +(N - k) when upsampling and was dropped when
+  downsampling (cos(2πx) upsampled from 32 to 64 points had an error of
+  0.995). A field of kept modes now comes out exactly, sampled on the new grid.
+- `SpectralConv` on a grid coarser than `n_modes` (or with `n_modes < max_n_modes`) now
+  uses the weight rows of the frequencies it keeps, starting at row
+  `max_modes // 2 - kept // 2`. With an even `max_modes` and an odd number of kept
+  modes it used the rows one frequency lower (gain 3 instead of 4 for `n_modes=8` on 5
+  points).
+- `DomainPadding.unpad` with a resolution scaling factor now returns the rescaled
+  original size, cropped centred. It used to estimate the size as
+  `s / (1 + 2 * padding * factor)`, so 64 points padded by 0.25 and upsampled by 2 came
+  back as 96 points from index 8 instead of 128 from index 0. A new `output_shape`
+  argument crops to a given shape. `FNO` passes the shape its layers give the unpadded
+  input, rounded per layer, and gives `DomainPadding` the total scaling of all its
+  layers instead of the per-layer factor. `FNO(resolution_scaling_factor=2,
+  domain_padding=0.25)` on 32 x 32 now returns 64 x 64 instead of 48 x 48, and
+  non-integer factors give the unpadded size (two layers of 0.5 with
+  `domain_padding=0.1` on 16 x 16 return 4 x 4 instead of 5 x 5).
+- `resample` on one or two axes now interpolates with `align_corners=True`, as its
+  comment stated and as `F.interpolate(..., align_corners=True)` does (linear in 1D,
+  bicubic in 2D, no antialiasing), on the axes it is given. It used the half-pixel
+  convention with antialiasing, so a linear ramp on 5 points upsampled to 9 came out as
+  `[0, 0.028, 0.167, ...]` instead of `[0, 0.125, 0.25, ...]`, and it resampled the last
+  axes whatever `axis` was (`iterative_resample` over axes `[-2, -1]` now scales both).
+  It is used by the skip connection of `FNOBlocks` when the resolution changes.
+
+  None of these four resolution-change fixes affects a model run at its training
+  resolution (no scaling factor or output shape, a grid of at least `n_modes`,
+  `n_modes == max_n_modes`), so released models and checkpoints give bit-identical
+  outputs.
 
 ## [1.0.0] - 2026-11-12
 
