@@ -186,7 +186,10 @@ class T3Galerkin:
         c1, c2, c3 = x3[:, 0] - x2[:, 0], x1[:, 0] - x3[:, 0], x2[:, 0] - x1[:, 0]
         self.b = jnp.stack([b1, b2, b3], axis=-1)  # (T, 3)
         self.c = jnp.stack([c1, c2, c3], axis=-1)  # (T, 3)
-        self.inv2a = 1.0 / (2.0 * area)
+        # Signed: 1 / (2 * signed area). The gradient formula below holds for
+        # either vertex ordering only with the signed determinant; the
+        # unsigned area flips the gradient of every clockwise triangle.
+        self.inv2a = 1.0 / det
         self.quad_pts = self._compute_quadrature_points()
 
     def element_gradient(self, u: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
@@ -290,8 +293,12 @@ def t3_weak_residual(
         quad_pts
     )  # (3, T)
 
-    grad_dot = kappa_elem[:, None] * (
-        du_dx[:, None] * g.b * 0.5 + du_dy[:, None] * g.c * 0.5
+    # int kappa grad(u) . grad(N_i) dOmega = kappa * area * grad(u) . (b_i, c_i) / det,
+    # with grad(N_i) = (b_i, c_i) / det for the signed determinant.
+    # area * inv2a equals 0.5 * sign(det). The factor carries the orientation
+    # sign, so it must not be simplified to a constant 0.5.
+    grad_dot = (kappa_elem * g.area * g.inv2a)[:, None] * (
+        du_dx[:, None] * g.b + du_dy[:, None] * g.c
     )
     # int source * N_i dOmega, T3: N_i at quad point q is exactly that
     # point's own barycentric coordinate i (T3's shape functions *are* the

@@ -76,6 +76,29 @@ def test_element_gradient_is_exact_for_a_linear_field() -> None:
     np.testing.assert_allclose(np.asarray(du_dy), -3.0, atol=tolerances.atol(1e-5))
 
 
+def test_element_gradient_does_not_depend_on_vertex_order() -> None:
+    """The gradient of a linear field is the same for a triangle listed
+    counter-clockwise or clockwise (the sign of its determinant)."""
+    xy = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    u = jnp.asarray(2.0 * xy[:, 0] - 3.0 * xy[:, 1] + 1.0, dtype=jnp.float32)
+    for tri in (np.array([[0, 1, 2]]), np.array([[0, 2, 1]])):
+        du_dx, du_dy = T3Galerkin(xy, tri).element_gradient(u)
+        np.testing.assert_allclose(np.asarray(du_dx), 2.0, atol=tolerances.atol(1e-5))
+        np.testing.assert_allclose(np.asarray(du_dy), -3.0, atol=tolerances.atol(1e-5))
+
+
+def test_element_gradient_on_the_grid_aligned_t3_mesh() -> None:
+    """`build_grid_aligned_t3_mesh` lists its triangles clockwise; the
+    gradient of u = x must still be +1 on every triangle."""
+    from scirex.losses.darcy_piecewise_coefficient import build_grid_aligned_t3_mesh
+
+    xy, tri, _ = build_grid_aligned_t3_mesh(8)
+    galerkin = T3Galerkin(np.asarray(xy), np.asarray(tri))
+    du_dx, du_dy = galerkin.element_gradient(jnp.asarray(xy[:, 0], dtype=jnp.float32))
+    np.testing.assert_allclose(np.asarray(du_dx), 1.0, atol=tolerances.atol(1e-5))
+    np.testing.assert_allclose(np.asarray(du_dy), 0.0, atol=tolerances.atol(1e-5))
+
+
 def _constant_kappa_problem(
     n: int, kappa_value: float = 2.0
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -98,6 +121,24 @@ def _u_exact(point: jnp.ndarray) -> jnp.ndarray:
 def _source_fn_const(params: jnp.ndarray, point: jnp.ndarray) -> jnp.ndarray:
     kappa = _kappa_fn_const(params, point)
     return -2.0 * jnp.pi**2 * kappa * _u_exact(point)
+
+
+def test_weak_residual_does_not_depend_on_vertex_order() -> None:
+    """Listing every triangle in the opposite order changes the sign of its
+    determinant but not the weak residual."""
+    xy, tri, _, params = _constant_kappa_problem(n=9)
+    u = jnp.asarray([_u_exact(p) for p in xy], dtype=jnp.float32)
+    params = jnp.asarray(params, dtype=jnp.float32)
+
+    residuals = [
+        t3_weak_residual(
+            T3Galerkin(xy, t), u, _kappa_fn_const, _source_fn_const, params
+        )
+        for t in (tri, tri[:, ::-1].copy())
+    ]
+    np.testing.assert_allclose(
+        np.asarray(residuals[0]), np.asarray(residuals[1]), atol=tolerances.atol(1e-5)
+    )
 
 
 def test_weak_residual_is_small_for_the_exact_manufactured_solution() -> None:

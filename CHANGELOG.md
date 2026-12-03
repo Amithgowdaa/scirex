@@ -30,6 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `T3Galerkin.element_gradient` returned the negative gradient on clockwise triangles, which
+  includes every triangle of `build_grid_aligned_t3_mesh`, because it divided by the unsigned
+  area. It now uses the signed determinant. The T3 energy and `t3_weak_residual` are unchanged.
+- `DarcyEqnLoss` evaluation through the Trainer (`eval_batch_loss` and
+  `finalize_eval_metric`) now gives the RMS residual over all samples and grid points, the
+  value `__call__` returns with `reduction="mean"`. It previously omitted the division by the
+  number of grid points, so it grew with the resolution. Values logged before this fix are
+  larger by a factor of `sqrt(n_x * n_y)`.
 - `WNO` with `padding_side="symmetric"` now crops the padded output back to the original
   region (`[pad, pad + n)` on each axis) instead of `[0, n)`, which shifted the output by
   `pad` points and dropped the last `pad` points. `padding_side="end"` is unchanged.

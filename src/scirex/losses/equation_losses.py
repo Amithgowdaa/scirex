@@ -326,16 +326,22 @@ class DarcyEqnLoss:
     def eval_batch_loss(
         self, y_pred: jnp.ndarray, x: jnp.ndarray | None = None, **kwargs: object
     ) -> jnp.ndarray:
-        """Return unrooted `sum(residual**2)` for cross-batch eval aggregation."""
+        """Return the per-sample mean of `residual**2` over the grid, summed
+        over the batch, for cross-batch eval aggregation.
+        """
         del kwargs
         if x is None:
             raise ValueError("DarcyEqnLoss requires the permeability field `x`.")
-        return jnp.sum(self.residual(y_pred, x) ** 2)
+        sq = self.residual(y_pred, x) ** 2
+        return jnp.sum(jnp.mean(sq, axis=tuple(range(1, sq.ndim))))
 
     def finalize_eval_metric(
         self, accumulated_loss: float | jnp.ndarray, n_samples: int
     ) -> float:
-        """Convert accumulated squared residuals to one global per-sample RMS."""
+        """Convert the accumulated per-sample mean squared residuals into the
+        RMS residual over all samples and grid points (the value `__call__`
+        returns with `reduction="mean"`).
+        """
         return float((jnp.asarray(accumulated_loss) / max(n_samples, 1)) ** 0.5)
 
     def _grid_spacing(self, u: jnp.ndarray) -> tuple[float, float]:

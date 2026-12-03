@@ -405,7 +405,9 @@ def test_darcy_eqnloss_call_ignores_y_and_requires_x() -> None:
 
 
 def test_darcy_eval_metric_finalizes_global_rms_across_batches() -> None:
-    """Eval aggregation should root once after summing squared residuals."""
+    """Eval aggregation roots once, after averaging the squared residual over
+    every sample and grid point: the finalized value is the RMS residual that
+    `__call__` returns with `reduction="mean"`, whatever the batch split."""
     loss = DarcyEqnLoss(reduction="sum", enforce_dirichlet=False)
     n = 8
     u = jax.random.normal(jax.random.PRNGKey(7), (4, n, n, 1))
@@ -415,7 +417,7 @@ def test_darcy_eval_metric_finalizes_global_rms_across_batches() -> None:
     split_sse = loss.eval_batch_loss(u[:1], x=a[:1]) + loss.eval_batch_loss(
         u[1:], x=a[1:]
     )
-    expected = jnp.sqrt(jnp.sum(loss.residual(u, a) ** 2) / u.shape[0])
+    expected = jnp.sqrt(jnp.mean(loss.residual(u, a) ** 2))
 
     assert float(split_sse) == pytest.approx(float(whole_sse), rel=1e-5)
     mean_reduced_loss = DarcyEqnLoss(reduction="mean", enforce_dirichlet=False)
@@ -426,6 +428,24 @@ def test_darcy_eval_metric_finalizes_global_rms_across_batches() -> None:
     assert loss.finalize_eval_metric(split_sse, u.shape[0]) == pytest.approx(
         float(expected), rel=1e-5
     )
+    assert loss.finalize_eval_metric(split_sse, u.shape[0]) == pytest.approx(
+        float(mean_reduced_loss(u, x=a)), rel=1e-5
+    )
+
+
+def test_darcy_eval_metric_does_not_grow_with_resolution() -> None:
+    """The same smooth residual field sampled on a finer grid gives about the
+    same RMS, so the eval metric does not scale with the number of points."""
+    loss = DarcyEqnLoss(reduction="mean", enforce_dirichlet=False)
+
+    def finalized(n: int) -> float:
+        xs = jnp.linspace(0.0, 1.0, n)
+        gx, gy = jnp.meshgrid(xs, xs, indexing="ij")
+        u = (jnp.sin(jnp.pi * gx) * jnp.sin(jnp.pi * gy))[None, :, :, None]
+        a = jnp.ones_like(u)
+        return loss.finalize_eval_metric(loss.eval_batch_loss(u, x=a), 1)
+
+    assert finalized(64) == pytest.approx(finalized(32), rel=0.1)
 
 
 def test_darcy_eqnloss_name_property() -> None:
