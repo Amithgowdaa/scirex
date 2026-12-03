@@ -17,10 +17,17 @@ import optax
 from .tensor_galore_projector import TensorGaLoreProjector
 
 # ── Complex-aware optax AdamW ─────────────────────────────────────────────────
-# PyTorch uses grad * conj(grad) = |g|² (real) for the second moment of complex
-# parameters. Standard optax.adam uses jnp.square(g) = g*g (complex), which
-# breaks the adaptive scaling for SpectralConv weights. This implementation
-# matches PyTorch by keeping the second moment real for complex parameters.
+# The Adam step follows the AdamW of neuraloperator (`neuralop.training.AdamW`,
+# taken from Hugging Face transformers; the `AdamW` class below is its port):
+# the second moment of a complex parameter is the real |g|² = g * conj(g), one
+# value per complex entry, and the bias correction is folded into the step
+# size. `torch.optim.AdamW` differs in both respects: it treats a complex
+# parameter as two independent real parameters (`torch.view_as_real`), each
+# with its own second moment, and it bias-corrects the second moment before
+# adding eps (see `scale_by_adam_cx`). The weight decay follows
+# `torch.optim.AdamW` instead: `adamw_cx` and the `AdamW` class compute it
+# from the parameters before the step, where neuraloperator applies it to the
+# parameters after the Adam step.
 
 
 class _AdamCxState(NamedTuple):
@@ -34,13 +41,36 @@ class _AdamCxState(NamedTuple):
 def scale_by_adam_cx(
     b1: float = 0.9, b2: float = 0.999, eps: float = 1e-6
 ) -> optax.GradientTransformation:
-    """Adam scale transform that uses |g|² for complex params (matches PyTorch).
+    """Adam scale transform with the neuraloperator AdamW update.
 
     JAX jax.grad returns conj(PyTorch_grad) for complex parameters (Wirtinger
     convention difference). We conjugate complex gradients here so that the
     first moment accumulates in the same direction as PyTorch's optimizer,
     and weight decay shrinks (rather than grows) the imaginary component.
     |g|² is unchanged by conjugation so nu is not affected.
+
+    With `m_t`, `v_t` the raw moment estimates at step `t`,
+    `bc1 = 1 - b1**t` and `bc2 = 1 - b2**t`, the update is
+
+        sqrt(bc2) / bc1 * m_t / (sqrt(v_t) + eps),
+
+    the form of neuraloperator's `AdamW` (from Hugging Face transformers).
+    `torch.optim.AdamW` and `optax.adam` add eps after bias-correcting the
+    second moment:
+
+        (m_t / bc1) / (sqrt(v_t / bc2) + eps).
+
+    The two agree except that here eps acts as `eps / sqrt(bc2)` on the
+    bias-corrected scale, about 31.6 * eps at step 1 for `b2 = 0.999`,
+    1.26 * eps at step 1000 and within 0.4% of eps after step 5000. The
+    difference is largest in the first steps. At step 1 a gradient of
+    30 * eps gets about half of optax's update and one of 300 * eps an
+    update about 9% smaller. After a few thousand steps the updates differ
+    only for gradients of the order of eps. For complex parameters
+    the second moment is `|g|**2`, one real value per complex entry, as in
+    neuraloperator; `torch.optim.AdamW` instead treats the real and
+    imaginary parts as separate real parameters with separate second
+    moments.
     """
 
     def init_fn(params: optax.Params) -> _AdamCxState:
@@ -79,13 +109,13 @@ def scale_by_adam_cx(
         )
         bc1 = 1.0 - b1**count
         bc2 = 1.0 - b2**count
-        # PyTorch-style bias correction: step = sqrt(bc2)/bc1, denom uses raw
-        # (un-corrected) second moment.  This differs from the standard optax
-        # approach (which bias-corrects both m and v independently) only when
-        # |g| << eps - a regime where the raw second moment is tiny and eps
-        # dominates the denominator.  Using the PyTorch formula keeps the
-        # effective step in that regime proportional to sqrt(bc2)/bc1,
-        # matching PyTorch.
+        # neuraloperator / Hugging Face bias correction: step = sqrt(bc2)/bc1
+        # and the denominator uses the raw (un-corrected) second moment, so
+        # eps is added before the bias correction. torch.optim.AdamW and
+        # optax.adam add eps to sqrt(v / bc2) instead. The two forms differ
+        # only when sqrt(v / bc2) is not large compared with eps / sqrt(bc2),
+        # i.e. for gradients up to a few hundred times eps in the first steps
+        # and of the order of eps later.
         step = jnp.sqrt(bc2) / bc1
         new_updates = jax.tree_util.tree_map(
             lambda m, v: step * m / (jnp.sqrt(v) + eps), mu, nu
@@ -104,9 +134,18 @@ def adamw_cx(
 ) -> optax.GradientTransformation:
     """AdamW that handles complex-valued parameters, as an Optax transformation.
 
-    Compatible with `optax.inject_hyperparams`. For complex parameters the
-    second moment uses `|g|**2` (real), as PyTorch does; see
-    `scale_by_adam_cx`. Weight decay is decoupled from the Adam update.
+    Compatible with `optax.inject_hyperparams`. The Adam step is the one of
+    neuraloperator's `AdamW` (from Hugging Face transformers): complex
+    gradients are conjugated, the second moment of a complex parameter is
+    the real `|g|**2`, and eps is added to the square root of the second
+    moment before bias correction. It differs from `torch.optim.AdamW` for
+    gradients up to a few hundred times eps in the first steps and of the
+    order of eps later, and for complex parameters, which
+    `torch.optim.AdamW` treats as pairs of real parameters; see
+    `scale_by_adam_cx` for the formulas. Weight decay is decoupled from the
+    Adam update and computed from the parameters before the step, as in
+    `torch.optim.AdamW`. The default eps is 1e-6, the neuraloperator
+    default; the `torch.optim.AdamW` default is 1e-8.
 
     Parameters
     ----------

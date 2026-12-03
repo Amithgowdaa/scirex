@@ -44,7 +44,8 @@ PROTOCOL: dict = dict(
     # complex weight is the conjugate of PyTorch's, so plain optax.adamw
     # moves FNO's and GINO's complex spectral weights the wrong way; adamw_cx
     # conjugates them first (src/scirex/training/optim/adamw.py). Real weights
-    # are updated exactly as by AdamW.
+    # are updated as by AdamW, except that eps is added before the bias
+    # correction.
     optimizer="adamw_cx",
     adam_eps=1e-8,  # torch.optim.AdamW's default
     lr=1e-3,  # peak of the one-cycle schedule

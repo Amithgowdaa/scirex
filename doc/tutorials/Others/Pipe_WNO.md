@@ -297,8 +297,9 @@ float32 at 0.1205. `--compute-dtype bfloat16` lets you check it yourself.
 The benchmark uses the complex-aware AdamW of [`scirex.training.optim`](../../api/training.md) for
 every model, because FNO and GINO have complex spectral weights (see the
 [FNO tutorial](../Others/Pipe_FNO.md#6-optimiser-for-complex-weights)). WNO's weights
-are all real, and for real weights [`scale_by_adam_cx`](../../api/training.md#scirex.training.optim.scale_by_adam_cx) is exactly Adam's
-scaling, so this is AdamW. `make_optimizer` chains it with the gradient clip,
+are all real, and for real weights [`scale_by_adam_cx`](../../api/training.md#scirex.training.optim.scale_by_adam_cx) is Adam's
+scaling with eps added before the bias correction, so this is AdamW up to
+that detail. `make_optimizer` chains it with the gradient clip,
 the weight decay and the one-cycle learning rate.
 
 <!-- tutorial-snippet -->

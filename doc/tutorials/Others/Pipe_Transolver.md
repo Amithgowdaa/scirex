@@ -347,8 +347,9 @@ def make_loss(model, y_norm: UnitGaussian):
 The benchmark uses the complex-aware AdamW of [`scirex.training.optim`](../../api/training.md) for
 every model, because FNO and GINO have complex spectral weights (see the
 [FNO tutorial](../Others/Pipe_FNO.md#6-optimiser-for-complex-weights)). Transolver's
-weights are all real, and for real weights [`scale_by_adam_cx`](../../api/training.md#scirex.training.optim.scale_by_adam_cx) is exactly
-Adam's scaling, so this is the paper's AdamW. `make_optimizer` chains it with
+weights are all real, and for real weights [`scale_by_adam_cx`](../../api/training.md#scirex.training.optim.scale_by_adam_cx) is
+Adam's scaling except that eps is added before the bias correction, so this
+is the paper's AdamW up to that detail. `make_optimizer` chains it with
 the gradient clip, the weight decay and the one-cycle learning rate.
 
 <!-- tutorial-snippet -->

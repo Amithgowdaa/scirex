@@ -324,7 +324,7 @@ Array(1.9999999-1.9999999j, dtype=complex64)   # steepest ascent of x² + y² at
 With plain `optax.adamw` the real part of every spectral weight descends but
 the imaginary part ascends. [`scale_by_adam_cx`](../../api/training.md#scirex.training.optim.scale_by_adam_cx) conjugates complex gradients
 first and keeps Adam's second moment real ($|g|^2$); real weights are updated
-exactly as by AdamW. `make_optimizer` chains it with the gradient clip, the
+as by AdamW, except that eps is added before the bias correction. `make_optimizer` chains it with the gradient clip, the
 weight decay and the one-cycle learning rate, as the benchmark does.
 `optimizer="adamw"` swaps in optax's own Adam scaling so that you can see the
 difference (see [Results](#results)).

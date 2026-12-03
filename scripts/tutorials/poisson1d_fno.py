@@ -215,8 +215,9 @@ def make_loss(model):
 # Optimiser
 # ---------
 # FNO's spectral weights are complex. ``adamw_cx`` is AdamW that handles
-# complex gradients correctly; for real weights it is plain AdamW. The
-# learning rate follows a cosine decay to zero over the whole run.
+# complex gradients correctly; for real weights it is AdamW with eps added
+# before the bias correction. The learning rate follows a cosine decay to
+# zero over the whole run.
 # ``hyperparam_dtype`` keeps the injected hyperparameters float32 instead of
 # the parameters' complex64.
 

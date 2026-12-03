@@ -241,7 +241,7 @@ def make_loss(model):
 ### 5. The optimiser
 
 FNO's spectral weights are complex. [`adamw_cx`](../../api/training.md#scirex.training.adamw_cx) is AdamW that handles complex
-gradients correctly; for real weights it is plain AdamW.
+gradients correctly; for real weights it is AdamW with eps added before the bias correction.
 
 <!-- tutorial-snippet -->
 ```python

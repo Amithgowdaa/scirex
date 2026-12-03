@@ -97,6 +97,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was shifted, so the negative frequencies were dropped. Real-valued data is unchanged.
   Weights trained with `complex_data=True` were fitted to the wrong frequencies and need
   retraining; no released model uses complex data.
+- Documentation of `adamw_cx` and `scale_by_adam_cx`: the docstrings and the guides
+  said the optimiser matches PyTorch and updates real weights exactly as AdamW. Its
+  Adam step is that of neuraloperator's AdamW (from Hugging Face transformers): `eps` is
+  added to the square root of the uncorrected second moment and the bias correction is
+  folded into the step size, `sqrt(bc2) / bc1 * m / (sqrt(v) + eps)`, where
+  `torch.optim.AdamW` and `optax.adamw` use `(m / bc1) / (sqrt(v / bc2) + eps)`. The
+  updates differ for gradients up to a few hundred times `eps` in the first steps (at
+  step 1, a gradient of 30 `eps` gets about half of the `optax.adamw` update) and for
+  gradients of the order of `eps` after a few thousand steps. For complex weights the
+  second moment is one `|g|²` per entry, where `torch.optim.AdamW` treats real and
+  imaginary parts as separate parameters. The weight decay is computed from the
+  parameters before the step, as in `torch.optim.AdamW`, where neuraloperator applies it
+  after the Adam step. The docstrings, `doc/user_guide/complex_optimisers.md` and the
+  tutorials now state this. The optimiser itself is unchanged.
 
 ## [1.0.0] - 2026-11-12
 

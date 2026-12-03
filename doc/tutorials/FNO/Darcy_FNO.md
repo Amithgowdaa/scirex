@@ -311,7 +311,7 @@ $w$, `jax.grad` returns $\partial L/\partial w$, the conjugate of the
 steepest-ascent direction that optax assumes, so plain `optax.adamw` would
 move the imaginary parts of those weights the wrong way. [`adamw_cx`](../../api/training.md#scirex.training.adamw_cx)
 conjugates complex gradients first and keeps Adam's second moment real; real
-weights are updated exactly as by AdamW. The [Pipe FNO tutorial](../Others/Pipe_FNO.md)
+weights are updated as by AdamW, except that eps is added before the bias correction. The [Pipe FNO tutorial](../Others/Pipe_FNO.md)
 measures the difference. The learning rate is halved every 100 epochs, as in
 the FNO paper.
 

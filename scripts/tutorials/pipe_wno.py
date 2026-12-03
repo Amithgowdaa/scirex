@@ -236,7 +236,8 @@ def make_loss(model, y_norm: UnitGaussian):
 # The benchmark trains every model with the complex-aware AdamW of
 # ``scirex.training.optim``, because FNO and GINO have complex spectral
 # weights. WNO's weights are all real, and for real weights
-# ``scale_by_adam_cx`` is exactly Adam's scaling, so this is AdamW: the
+# ``scale_by_adam_cx`` is Adam's scaling with eps added before the bias
+# correction, so this is AdamW up to that detail: the
 # gradient norm is clipped to 0.1, then Adam, decoupled weight decay and a
 # cosine one-cycle learning rate.
 

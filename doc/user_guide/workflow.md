@@ -132,8 +132,8 @@ transformations. Use [`scirex.training.adamw_cx`](../api/training.md#scirex.trai
 weights (the spectral layers of FNO, FNOClassic2d and GINO). `jax.grad`
 returns the complex conjugate of the gradient Optax expects, so plain
 `optax.adamw` moves the imaginary part of every complex weight the wrong way;
-[`adamw_cx`](../api/training.md#scirex.training.adamw_cx) conjugates the gradients first. For real weights it is the same as
-AdamW. Its default `eps` is `1e-6`. See
+[`adamw_cx`](../api/training.md#scirex.training.adamw_cx) conjugates the gradients first. For real weights it is
+AdamW, with `eps` added before the bias correction. Its default `eps` is `1e-6`. See
 [Complex-Parameter Optimisers](complex_optimisers.md) for the details.
 
 ```python

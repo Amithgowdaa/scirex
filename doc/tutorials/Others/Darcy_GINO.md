@@ -355,7 +355,7 @@ weight $w$, `jax.grad` returns $\partial L/\partial w$, the conjugate of the
 steepest-ascent direction that optax assumes, so plain `optax.adamw` would
 move the imaginary parts of those weights the wrong way. [`adamw_cx`](../../api/training.md#scirex.training.adamw_cx)
 conjugates complex gradients first and keeps Adam's second moment real; real
-weights are updated exactly as by AdamW. The learning rate follows a cosine
+weights are updated as by AdamW, except that eps is added before the bias correction. The learning rate follows a cosine
 one-cycle schedule over the whole run, behind gradient clipping at a global
 norm of 1.0.
 

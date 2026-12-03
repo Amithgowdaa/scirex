@@ -301,8 +301,9 @@ def make_loss(model, y_norm: UnitGaussian, grid):
 # ``optax.adamw`` the real part of every spectral weight descends but the
 # imaginary part ascends. ``scale_by_adam_cx`` conjugates complex gradients
 # first and keeps Adam's second moment real (``|g|^2``); real weights are
-# updated exactly as by AdamW. Weight decay and the one-cycle learning rate
-# follow, after clipping the gradient norm, as in the benchmark.
+# updated as by AdamW, except that eps is added before the bias
+# correction. Weight decay and the one-cycle learning rate follow, after
+# clipping the gradient norm, as in the benchmark.
 # ``optimizer="adamw"`` swaps in optax's own Adam scaling, to see the problem.
 
 

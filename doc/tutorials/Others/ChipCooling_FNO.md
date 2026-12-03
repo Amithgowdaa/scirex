@@ -407,7 +407,7 @@ weight $w$, `jax.grad` returns $\partial L/\partial w$, the complex conjugate
 of the steepest-ascent direction that optax transforms assume, so plain
 `optax.adamw` moves the imaginary part of every spectral weight the wrong way.
 [`adamw_cx`](../../api/training.md#scirex.training.adamw_cx) conjugates complex gradients first and keeps Adam's second moment
-real; real weights are updated exactly as by AdamW. The learning rate is an
+real; real weights are updated as by AdamW, except that eps is added before the bias correction. The learning rate is an
 injected hyperparameter so that the training loop can set it every epoch.
 `hyperparam_dtype=jnp.float32` keeps the injected values real; without it they
 take the highest dtype among the weights, complex64 here. The benchmark's

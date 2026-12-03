@@ -319,8 +319,9 @@ def make_loss(model, geometry, u_norm: PixelNormalizer, n_side: int, weight: flo
 # conjugate of the steepest-ascent direction for them, so plain
 # ``optax.adamw`` would move their imaginary parts the wrong way. ``adamw_cx``
 # conjugates complex gradients first and keeps Adam's second moment real;
-# real weights are updated exactly as by AdamW. The learning rate follows a
-# cosine one-cycle schedule over the whole run, behind gradient clipping.
+# real weights are updated as by AdamW, except that eps is added before the
+# bias correction. The learning rate follows a cosine one-cycle schedule over
+# the whole run, behind gradient clipping.
 # ``inject_hyperparams`` would otherwise give the hyperparameters the
 # parameters' highest dtype, complex64, so ``hyperparam_dtype`` keeps them
 # float32.

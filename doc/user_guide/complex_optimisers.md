@@ -24,8 +24,9 @@ models correctly with [`scirex.training.adamw_cx`](../api/training.md#scirex.tra
 | Transolver | No | either |
 
 For a model with only real weights, [`adamw_cx`](../api/training.md#scirex.training.adamw_cx) and `optax.adamw` give the same
-updates, apart from a bias-correction detail that matters only when the
-gradients are smaller than `eps`. [`adamw_cx`](../api/training.md#scirex.training.adamw_cx) is therefore a safe default for
+updates, apart from where `eps` enters the step (see [`adamw_cx`](#adamw_cx)).
+That placement shrinks the update of gradients up to a few hundred times `eps`
+in the first steps, and of gradients of the order of `eps` later. [`adamw_cx`](../api/training.md#scirex.training.adamw_cx) is therefore a safe default for
 every model.
 
 To check your own model, look for complex leaves in its parameters:
@@ -80,12 +81,35 @@ epochs with plain Optax, and 2.41% with the gradients conjugated first
 gradient transformation. It
 
 1. conjugates complex gradients, so the update follows PyTorch's convention;
-2. keeps the second moment real (`|g|²`, stored as float32);
-3. applies decoupled weight decay, as AdamW does;
-4. uses PyTorch's bias correction.
+2. keeps the second moment real (`|g|²`, one float32 value per complex entry);
+3. applies decoupled weight decay, computed from the parameters before the
+   step, as `torch.optim.AdamW` does (neuraloperator's `AdamW` decays the
+   parameters after the step);
+4. folds the bias correction into the step size and adds `eps` to the
+   uncorrected square root of the second moment.
 
-Real weights are updated exactly as by AdamW. Use it wherever you would use
-`optax.adamw`:
+Points 2 and 4 are the update of neuraloperator's `AdamW` (taken from Hugging
+Face transformers), not of `torch.optim.AdamW`. With the raw moments `m` and
+`v` at step `t`, `bc1 = 1 - b1**t` and `bc2 = 1 - b2**t`:
+
+| Optimiser | Adam step |
+|---|---|
+| `adamw_cx` | `sqrt(bc2) / bc1 * m / (sqrt(v) + eps)` |
+| `torch.optim.AdamW`, `optax.adamw` | `(m / bc1) / (sqrt(v / bc2) + eps)` |
+
+On the bias-corrected scale, `adamw_cx` therefore uses `eps / sqrt(bc2)`
+instead of `eps`: 31.6 `eps` at step 1 with `b2 = 0.999`, 1.26 `eps` at step
+1000, and within 0.4% of `eps` after step 5000. The difference is largest in
+the first steps. At step 1, a gradient of 30 `eps` gets about half of the
+`optax.adamw` update, and gradients of 300 `eps` and 3000 `eps` get updates
+about 9% and 1% smaller. After a few thousand steps the two updates differ
+only for gradients of the order of `eps`. For complex weights,
+`torch.optim.AdamW` treats the real and imaginary parts as two real
+parameters, each with its own second moment, where `adamw_cx` keeps one
+`|g|²` per entry.
+
+For real weights it is AdamW with this placement of `eps`. Use it wherever you
+would use `optax.adamw`:
 
 ```python
 import optax
@@ -107,7 +131,8 @@ Three details:
   learning rate would become `complex64`; pass `hyperparam_dtype` to keep it
   real.
 - **`eps`.** The default is `1e-6`. The benchmarks use `1e-8`, the PyTorch
-  default. With small gradients, as with the Ritz energy, `eps` sets the size
+  default, except the chip-cooling FNO and GINO runs and the car CFD runs,
+  which keep the `adamw_cx` default. With small gradients, as with the Ritz energy, `eps` sets the size
   of the step (see [Models and Losses](models_and_losses.md#the-ritz-energy)).
 - **Schedules.** [`adamw_cx`](../api/training.md#scirex.training.adamw_cx) takes a number as `learning_rate`, not a
   schedule; [`adamw_cx(schedule)`](../api/training.md#scirex.training.adamw_cx) raises a `TypeError` on the first update.
@@ -193,7 +218,9 @@ against 2.41% with conjugated gradients. [`FNO`](../api/models.md#scirex.models.
 - If yes, use [`adamw_cx`](../api/training.md#scirex.training.adamw_cx) (or split the weights into real pairs where the model
   allows it).
 - With `optax.inject_hyperparams`, pass `hyperparam_dtype=jnp.float32`.
-- Set `eps` deliberately: `1e-8` matches PyTorch and the benchmarks.
+- Set `eps` deliberately. `1e-8` is the `torch.optim.AdamW` default and the
+  value of every benchmark run except chip-cooling FNO and GINO and car CFD,
+  which use the `adamw_cx` default `1e-6`.
 - Save the optimiser's name and settings with the checkpoint.
 
 ## See also

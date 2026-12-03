@@ -199,7 +199,7 @@ Batch size is the clearest pattern: batch-4 trials reached 0.58% to 0.63%, batch
 
 ### Optimiser for complex weights
 
-For a real loss and a complex weight `w`, `jax.grad` returns the conjugate of the direction that PyTorch stores and that every optax transform expects. With plain `optax.adamw` on raw JAX gradients, the real part of each spectral weight therefore descends while the imaginary part ascends. [`adamw_cx`](../../../api/training.md#scirex.training.adamw_cx) conjugates complex gradients first and updates real weights exactly as AdamW does, so every model on this benchmark uses it.
+For a real loss and a complex weight `w`, `jax.grad` returns the conjugate of the direction that PyTorch stores and that every optax transform expects. With plain `optax.adamw` on raw JAX gradients, the real part of each spectral weight therefore descends while the imaginary part ascends. [`adamw_cx`](../../../api/training.md#scirex.training.adamw_cx) conjugates complex gradients first and updates real weights as AdamW does, up to where `eps` enters the step ([Complex-Parameter Optimisers](../../../user_guide/complex_optimisers.md#adamw_cx)). Every model on this benchmark therefore uses it.
 
 How it was found: Geo-FNO's `pipe.py`, run unchanged, reaches 0.678%, while a JAX port of the same recipe on this library's FNO reached 7.07%. A line-for-line Flax port of its network isolates the cause (test relative L2 after 25 epochs):
 

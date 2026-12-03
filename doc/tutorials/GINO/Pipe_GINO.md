@@ -351,7 +351,7 @@ complex conjugate of the steepest-ascent direction that optax transforms
 assume, so plain `optax.adamw` moves the imaginary part of every spectral
 weight the wrong way. [`scale_by_adam_cx`](../../api/training.md#scirex.training.optim.scale_by_adam_cx) conjugates complex gradients first
 and keeps Adam's second moment real; real weights, which are most of GINO's,
-are updated exactly as by AdamW. The [FNO tutorial](../Others/Pipe_FNO.md#6-optimiser-for-complex-weights)
+are updated as by AdamW, except that eps is added before the bias correction. The [FNO tutorial](../Others/Pipe_FNO.md#6-optimiser-for-complex-weights)
 shows the effect on this data. `optimizer="adamw"` swaps in optax's own Adam
 scaling for comparison.
 
