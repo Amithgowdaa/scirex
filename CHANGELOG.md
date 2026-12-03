@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value `__call__` returns with `reduction="mean"`. It previously omitted the division by the
   number of grid points, so it grew with the resolution. Values logged before this fix are
   larger by a factor of `sqrt(n_x * n_y)`.
+- `FNOBlocks`, `FNO` and `GINO` now raise `ValueError` for a non-zero
+  `channel_mlp_dropout` (`fno_channel_mlp_dropout` for GINO). The channel MLPs were
+  always called without a training flag and none of these models takes one or a dropout
+  RNG, so the rate was accepted and dropout never applied. A model built with 0 (the
+  default, and the value of every config and released checkpoint) is unchanged.
 - `WNO` with `padding_side="symmetric"` now crops the padded output back to the original
   region (`[pad, pad + n)` on each axis) instead of `[0, n)`, which shifted the output by
   `pad` points and dropped the last `pad` points. `padding_side="end"` is unchanged.

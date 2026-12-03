@@ -46,7 +46,9 @@ class FNOBlocks(nn.Module):
     use_channel_mlp : bool, optional
         Whether to use an MLP layer after each FNO block, by default True
     channel_mlp_dropout : float, optional
-        Dropout parameter for self.channel_mlp, by default 0
+        Dropout rate of the channel MLPs. Only 0 is supported: the blocks take
+        no training flag or dropout RNG, so a non-zero rate raises
+        ``ValueError`` instead of being silently ignored. By default 0
     channel_mlp_expansion : float, optional
         Expansion parameter for self.channel_mlp, by default 0.5
     non_linearity : callable, optional
@@ -156,6 +158,12 @@ class FNOBlocks(nn.Module):
         """Construct the per-layer spectral convolutions, skip connections,
         channel MLPs, and normalization layers. Flax lifecycle hook.
         """
+        if self.channel_mlp_dropout:
+            raise ValueError(
+                f"channel_mlp_dropout={self.channel_mlp_dropout} is not supported: "
+                "FNOBlocks applies its channel MLPs without a training flag or "
+                "dropout RNG, so dropout would never be applied. Set it to 0."
+            )
         n_modes = self.n_modes
         if isinstance(n_modes, int):
             n_modes = [n_modes]

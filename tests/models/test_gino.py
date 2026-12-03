@@ -437,6 +437,15 @@ def test_gino_adain_forward_2d_ada_in() -> None:
         assert list(out.shape) == [1, N_OUT, OUT_CHANNELS]
 
 
+def test_gino_nonzero_fno_channel_mlp_dropout_raises() -> None:
+    """GINO has no training flag, so the latent FNO's channel MLPs never apply
+    dropout; a non-zero fno_channel_mlp_dropout raises instead."""
+    model, inputs = _build(coord_dim=2)
+    model = model.clone(fno_channel_mlp_dropout=0.5)
+    with pytest.raises(ValueError, match="channel_mlp_dropout"):
+        model.init(jax.random.PRNGKey(0), **inputs)
+
+
 # ---------------------------------------------------------------------------
 # Unexpected kwargs warning in __call__ (source line 322)
 # ---------------------------------------------------------------------------

@@ -97,7 +97,9 @@ class FNO(BaseModel, name="FNO"):
     use_channel_mlp : bool, optional
         Whether to use an MLP layer after each FNO block. Default: True
     channel_mlp_dropout : float, optional
-        Dropout parameter for ChannelMLP in FNO Block. Default: 0
+        Dropout rate of the channel MLPs in the FNO blocks. Only 0 is
+        supported; a non-zero rate raises ``ValueError`` (see
+        `scirex.layers.FNOBlocks`). Default: 0
     channel_mlp_expansion : float, optional
         Expansion parameter for ChannelMLP in FNO Block. Default: 0.5
     channel_mlp_skip : Literal["linear", "identity", "soft-gating", None], optional

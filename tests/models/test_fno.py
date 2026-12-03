@@ -301,15 +301,31 @@ def test_fno_embedding_and_padding(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("channel_mlp_dropout", [0.0, 0.5])
 @pytest.mark.parametrize("channel_mlp_expansion", [0.5, 1.0])
 @pytest.mark.parametrize("non_linearity", [jax.nn.gelu, jax.nn.relu, jax.nn.tanh])
 def test_fno_channel_mlp_params(
-    channel_mlp_dropout: float,
     channel_mlp_expansion: float,
     non_linearity: Callable,
 ) -> None:
-    """Channel-MLP dropout / expansion / non-linearity options preserve shape."""
+    """Channel-MLP expansion / non-linearity options preserve shape."""
+    model = FNO(
+        in_channels=3,
+        out_channels=1,
+        n_modes=(MODES, MODES),
+        hidden_channels=WIDTH,
+        n_layers=N_LAYERS,
+        channel_mlp_dropout=0.0,
+        channel_mlp_expansion=channel_mlp_expansion,
+        non_linearity=non_linearity,
+    )
+    out = _forward(model, _input(2))
+    assert list(out.shape) == [BATCH, 1, S, S]
+
+
+@pytest.mark.parametrize("channel_mlp_dropout", [0.5, 0.9])
+def test_fno_nonzero_channel_mlp_dropout_raises(channel_mlp_dropout: float) -> None:
+    """FNO has no training flag, so its channel MLPs never apply dropout; a
+    non-zero channel_mlp_dropout raises instead of being silently ignored."""
     model = FNO(
         in_channels=3,
         out_channels=1,
@@ -317,11 +333,9 @@ def test_fno_channel_mlp_params(
         hidden_channels=WIDTH,
         n_layers=N_LAYERS,
         channel_mlp_dropout=channel_mlp_dropout,
-        channel_mlp_expansion=channel_mlp_expansion,
-        non_linearity=non_linearity,
     )
-    out = _forward(model, _input(2))
-    assert list(out.shape) == [BATCH, 1, S, S]
+    with pytest.raises(ValueError, match="channel_mlp_dropout"):
+        _forward(model, _input(2))
 
 
 # ---------------------------------------------------------------------------

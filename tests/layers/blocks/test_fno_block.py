@@ -319,6 +319,17 @@ def test_FNOBlock_invalid_norm_raises(backend: str) -> None:
             block.init(key, x)
 
 
+def test_FNOBlock_nonzero_channel_mlp_dropout_raises() -> None:
+    """FNOBlocks takes no training flag or dropout RNG, so a non-zero
+    channel_mlp_dropout raises during setup instead of being ignored."""
+    block = FNOBlocks(
+        in_channels=3, out_channels=3, n_modes=(8,), channel_mlp_dropout=0.5
+    )
+    x = jnp.ones((2, 3, 16), dtype=jnp.float32)
+    with pytest.raises(ValueError, match="channel_mlp_dropout=0.5"):
+        block.init(jax.random.PRNGKey(0), x)
+
+
 # ---------------------------------------------------------------------------
 # Test 8 - ada_in with multiple embeddings (source line 296)
 # ---------------------------------------------------------------------------
