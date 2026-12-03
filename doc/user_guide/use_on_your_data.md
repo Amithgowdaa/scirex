@@ -88,8 +88,23 @@ format; the script converts it to what each model expects.
 
 Rules:
 
-- **Every sample has the same shape.** Meshes with different numbers of
-  points must be padded to one size first.
+- **Every sample has the same shape.** Meshes may differ from sample to
+  sample (`coords` of shape `(samples, points, d)`), but they must all have
+  the same number of points. Do not pad smaller meshes to the largest size.
+  The script has no mask, so padded points enter the normalisation
+  statistics, the coordinate range, the training loss and the reported test
+  error, and the model treats them as real points. Instead, give every
+  sample the same number of real points. Draw the same number of points
+  from each mesh at random, without replacement, or interpolate the fields
+  onto one common set of points, for example a regular grid, which also
+  allows `fno` and `wno`. The script trains and measures the test error on
+  the points you give it, so a random draw made when preparing the data is
+  one fixed subset per mesh for the whole run. The
+  [AirfRANS benchmark](../benchmarks/airfrans/README.md) instead draws a new
+  set of 32,000 random nodes of each case at every step, so its training
+  sees different nodes of each mesh from step to step. To train on complete
+  meshes of different sizes, write your own loop with one sample per step,
+  as the AirfRANS benchmark scripts in `scripts/benchmarks/airfrans/` do.
 - **Use float data in physical units.** The script normalises the inputs and
   outputs with statistics of the training set and reports errors in your
   units.

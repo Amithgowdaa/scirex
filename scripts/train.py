@@ -111,7 +111,8 @@ def _as_float(name: str, a) -> np.ndarray:
     if a.dtype == object:
         raise DataError(
             f"'{name}' has samples of different shapes; every sample must have the "
-            "same shape (pad meshes to one number of points)"
+            "same shape. Subsample or interpolate meshes to one number of points; "
+            "do not pad them, the padded points would count as data"
         )
     if not np.issubdtype(a.dtype, np.number):
         raise DataError(f"'{name}' must be numeric, got {a.dtype}")

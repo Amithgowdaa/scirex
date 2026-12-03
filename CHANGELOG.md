@@ -117,6 +117,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   times the node-spacing ones (1.067 at `n = 16`), a convention inherited from
   neuraloperator. The note shows how to get the node spacing `L / (n - 1)` by passing
   `measure = L * n / (n - 1)` or `quadrature = L / (n - 1)`. The loss is unchanged.
+- `doc/user_guide/use_on_your_data.md` and the `scripts/train.py` error for samples of
+  different shapes recommended padding meshes to one number of points. `scripts/train.py`
+  has no mask, so padded points enter the normalisation statistics, the coordinate
+  range, the training loss and the reported test error. The guide now says so and
+  recommends subsampling every mesh to the same number of points or interpolating onto
+  common points, or a custom one-sample-per-step loop as in the AirfRANS benchmark.
 
 ## [1.0.0] - 2026-11-12
 
