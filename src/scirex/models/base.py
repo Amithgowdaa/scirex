@@ -106,6 +106,42 @@ def _decode_init_kwargs(obj: Any) -> Any:
     return obj
 
 
+# flax.linen.Module's own built-in fields, not model hyperparameters:
+# "parent" defaults to a flax-internal sentinel object that is never
+# meaningful to checkpoint (and isn't safely serializable at all). Both are
+# keyword-only in a module's `__init__`, although the signature lists them
+# as positional.
+_MODULE_BUILTIN_FIELDS = frozenset({"parent", "name"})
+
+
+def _bind_positional(
+    sig: inspect.Signature, model_name: str, args: tuple[Any, ...] | list[Any]
+) -> dict[str, Any]:
+    """Maps positional constructor arguments to their parameter names.
+
+    Raises
+    ------
+    TypeError
+        If more positional arguments are given than the model takes.
+    """
+    params = sig.parameters.values()
+    positional_kinds = (
+        inspect.Parameter.POSITIONAL_ONLY,
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+    )
+    if not any(p.kind is inspect.Parameter.VAR_POSITIONAL for p in params):
+        n_positional = sum(
+            p.kind in positional_kinds and p.name not in _MODULE_BUILTIN_FIELDS
+            for p in params
+        )
+        if len(args) > n_positional:
+            raise TypeError(
+                f"{model_name}() takes {n_positional} positional arguments "
+                f"but {len(args)} were given"
+            )
+    return dict(sig.bind_partial(*args).arguments)
+
+
 class BaseModel(nn.Module):
     """Base class for all models
 
@@ -148,7 +184,9 @@ class BaseModel(nn.Module):
         parameters not passed.
 
         We store all the args and kwargs given so we can duplicate the
-        instance transparently.
+        instance transparently. Positional arguments are stored under their
+        parameter names, so positional and keyword construction give the
+        same stored config.
         """
         sig = inspect.signature(cls)
         model_name = cls.__name__
@@ -163,16 +201,32 @@ class BaseModel(nn.Module):
                         stacklevel=2,
                     )
 
-        # flax.linen.Module's own built-in fields, not model hyperparameters:
-        # "parent" defaults to a flax-internal sentinel object that is never
-        # meaningful to checkpoint (and isn't safely serializable at all).
-        _module_builtin_fields = {"parent", "name"}
+        # Record positional arguments under their parameter names, so the
+        # stored config is the same whether the model was built positionally
+        # or by keyword, and the defaults below are only filled in for
+        # parameters that were not given at all.
+        bound = _bind_positional(sig, model_name, args)
+        if all(
+            sig.parameters[key].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+            for key in bound
+        ):
+            for key, value in bound.items():
+                if key in kwargs:
+                    raise TypeError(
+                        f"{model_name}() got multiple values for argument '{key}'"
+                    )
+                kwargs[key] = value
+            args = ()
 
         for key, value in sig.parameters.items():
             if (
                 (value.default is not inspect._empty)
+                # A data descriptor (e.g. FNO's `n_modes` property overriding
+                # its dataclass field) is not a value; it is never stored.
+                and not inspect.isdatadescriptor(value.default)
                 and (key not in kwargs)
-                and (key not in _module_builtin_fields)
+                and (key not in bound)
+                and (key not in _MODULE_BUILTIN_FIELDS)
             ):
                 if verbose:
                     logger.info(
@@ -331,6 +385,16 @@ class BaseModel(nn.Module):
             init_args = init_kwargs.pop("args")
         else:
             init_args = []
+
+        # Checkpoints written before positional arguments were stored by name
+        # also hold the signature default of each defaulted parameter given
+        # positionally (`WNO(1, 1, 8, 2, 2, (16, 16), "haar")` stored
+        # `wavelet="db4"` next to `args`). The default filler was the only way
+        # such a pair could arise, so the positional value is the given one.
+        if init_args:
+            sig = inspect.signature(cls)
+            for key in _bind_positional(sig, cls.__name__, init_args):
+                init_kwargs.pop(key, None)
 
         instance = cls(*init_args, **init_kwargs)
         params = instance.load_checkpoint(save_folder, save_name, params_target)

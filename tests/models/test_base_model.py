@@ -484,6 +484,149 @@ def test_from_checkpoint_no_args_key(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Positional constructor arguments are stored as keyword arguments
+# ---------------------------------------------------------------------------
+
+
+def _fno_input() -> jnp.ndarray:
+    return jnp.linspace(-1.0, 1.0, 16 * 16, dtype=jnp.float32).reshape(1, 1, 16, 16)
+
+
+def _assert_fno_checkpoint_round_trip(model: Any, tmp_path: Path) -> None:
+    """save_checkpoint -> from_checkpoint rebuilds `model` with identical params
+    and outputs."""
+    from scirex.models.fno import FNO
+
+    x = _fno_input()
+    params = model.init(jax.random.PRNGKey(0), x)
+    model.save_checkpoint(tmp_path, "ckpt", params)
+
+    rebuilt, rebuilt_params = FNO.from_checkpoint(tmp_path, "ckpt", params)
+    # msgpack restores tuples as lists
+    assert tuple(rebuilt.n_modes) == tuple(model.n_modes)
+    assert rebuilt.n_layers == model.n_layers
+    assert rebuilt.lifting_channel_ratio == model.lifting_channel_ratio
+    assert jax.tree_util.tree_all(
+        jax.tree_util.tree_map(
+            lambda a, b: bool((a == b).all()), params, rebuilt_params
+        )
+    )
+    assert bool((model.apply(params, x) == rebuilt.apply(rebuilt_params, x)).all())
+
+
+def test_positional_and_keyword_construction_store_same_config() -> None:
+    """FNO built positionally stores the same _init_kwargs as by keyword, with
+    no positional args left over and no property object for n_modes."""
+    from scirex.models.fno import FNO
+
+    positional = FNO(1, 1, 8, (4, 4), 2)
+    keyword = FNO(
+        in_channels=1, out_channels=1, hidden_channels=8, n_modes=(4, 4), n_layers=2
+    )
+    assert positional._init_kwargs == keyword._init_kwargs
+    assert positional._init_kwargs["args"] == ()
+    assert positional._init_kwargs["n_modes"] == (4, 4)
+    assert positional._init_kwargs["n_layers"] == 2
+
+
+def test_positional_fno_checkpoint_round_trip(tmp_path: Path) -> None:
+    """An FNO built from positional arguments saves and reloads exactly."""
+    from scirex.models.fno import FNO
+
+    with jax.default_device(jax.devices("cpu")[0]):
+        _assert_fno_checkpoint_round_trip(FNO(1, 1, 8, (4, 4)), tmp_path)
+
+
+def test_mixed_positional_and_keyword_fno_checkpoint_round_trip(
+    tmp_path: Path,
+) -> None:
+    """Mixed positional and keyword construction stores the keyword config and
+    round-trips; the positional n_layers=2 is not replaced by its default 4."""
+    from scirex.models.fno import FNO
+
+    mixed = FNO(1, 1, 8, (4, 4), 2, lifting_channel_ratio=4)
+    keyword = FNO(
+        in_channels=1,
+        out_channels=1,
+        hidden_channels=8,
+        n_modes=(4, 4),
+        n_layers=2,
+        lifting_channel_ratio=4,
+    )
+    assert mixed._init_kwargs == keyword._init_kwargs
+    with jax.default_device(jax.devices("cpu")[0]):
+        _assert_fno_checkpoint_round_trip(mixed, tmp_path)
+
+
+def _assert_wno_checkpoint_loads(model: Any, tmp_path: Path) -> None:
+    """from_checkpoint rebuilds the WNO saved in `tmp_path` with
+    wavelet="haar", identical params and bitwise identical outputs."""
+    from scirex.models.wno import WNO
+
+    x = _fno_input()
+    params = model.init(jax.random.PRNGKey(0), x)
+    rebuilt, rebuilt_params = WNO.from_checkpoint(tmp_path, "ckpt", params)
+    assert rebuilt.wavelet == "haar"
+    assert jax.tree_util.tree_all(
+        jax.tree_util.tree_map(
+            lambda a, b: bool((a == b).all()), params, rebuilt_params
+        )
+    )
+    assert bool((model.apply(params, x) == rebuilt.apply(rebuilt_params, x)).all())
+
+
+def test_positional_wno_checkpoint_round_trip(tmp_path: Path) -> None:
+    """A WNO given its defaulted `wavelet` positionally saves and reloads with
+    that wavelet, not the default "db4"."""
+    from scirex.models.wno import WNO
+
+    model = WNO(1, 1, 8, 2, 2, (16, 16), "haar")
+    with jax.default_device(jax.devices("cpu")[0]):
+        params = model.init(jax.random.PRNGKey(0), _fno_input())
+        model.save_checkpoint(tmp_path, "ckpt", params)
+        _assert_wno_checkpoint_loads(model, tmp_path)
+
+
+def test_from_checkpoint_loads_positional_args_with_stored_default(
+    tmp_path: Path,
+) -> None:
+    """Checkpoints written before positional arguments were stored by name hold
+    each defaulted parameter given positionally twice, in `args` and as its
+    signature default. `from_checkpoint` rebuilds the model with the
+    positional value."""
+    from scirex.models.wno import WNO
+
+    model = WNO(1, 1, 8, 2, 2, (16, 16), "haar")
+    with jax.default_device(jax.devices("cpu")[0]):
+        params = model.init(jax.random.PRNGKey(0), _fno_input())
+        model.save_checkpoint(tmp_path, "ckpt", params)
+
+        # The metadata this model's checkpoint had before: the positional
+        # values in `args`, plus `wavelet="db4"` from the default filler.
+        old_metadata = dict(model._init_kwargs)
+        positional = ["in_channels", "out_channels", "hidden_channels"]
+        positional += ["n_layers", "level", "size", "wavelet"]
+        old_metadata["args"] = [old_metadata.pop(key) for key in positional]
+        old_metadata["wavelet"] = "db4"
+        save_msgpack(
+            _encode_init_kwargs(old_metadata), tmp_path / "ckpt_metadata.msgpack"
+        )
+
+        _assert_wno_checkpoint_loads(model, tmp_path)
+
+
+def test_too_many_positional_args_error_names_model() -> None:
+    """Too many positional arguments raise a TypeError naming the model."""
+    from scirex.models.wno import WNO
+
+    # WNO has 18 hyperparameters; flax's `parent` and `name` are keyword-only.
+    with pytest.raises(
+        TypeError, match=r"^WNO\(\) takes 18 positional arguments but 19 were given$"
+    ):
+        WNO(*range(19))
+
+
+# ---------------------------------------------------------------------------
 # Checkpoint metadata references: allowlisted modules only
 # ---------------------------------------------------------------------------
 

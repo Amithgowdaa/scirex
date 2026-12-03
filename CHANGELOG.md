@@ -41,6 +41,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `WNO` with `padding_side="symmetric"` now crops the padded output back to the original
   region (`[pad, pad + n)` on each axis) instead of `[0, n)`, which shifted the output by
   `pad` points and dropped the last `pad` points. `padding_side="end"` is unchanged.
+- `BaseModel` stores constructor arguments given positionally under their parameter
+  names, so a model's stored config, and its checkpoint, are the same whether it was
+  built positionally or by keyword. Before, the signature default was also recorded for
+  each such parameter: `FNO(1, 1, 8, (4, 4)).save_checkpoint(...)` failed with
+  `TypeError: can not serialize 'property' object` (the default of `n_modes`), and a
+  defaulted parameter given positionally, such as `n_layers` in `FNO(1, 1, 8, (4, 4), 2)`,
+  was stored twice, so `from_checkpoint` could not rebuild the model. Keyword-built
+  models store the same config as before, and their checkpoints load unchanged.
+  Checkpoints already written for such models, e.g. `WNO(1, 1, 8, 2, 2, (16, 16), "haar")`,
+  now load with the positional value (`wavelet="haar"`), and too many positional
+  arguments raise a `TypeError` naming the model.
 
 ## [1.0.0] - 2026-11-12
 
