@@ -151,6 +151,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   takes its stored kwargs as given, so a saved configuration (for example a
   `GINOSmall3d().to_dict()` written to YAML or JSON by 1.0.0) that lists
   `fno_domain_padding: 0.125` should be changed to `0.0` to reproduce a pre-0.2.0 model.
+- `FNO` now applies a per-dimension `domain_padding` such as `[0.2, 0.2]` or `(0.2, 0.2)`.
+  Flax stores a list field as a tuple and `FNO` checked only for a list, so any
+  per-dimension value gave no padding; only a scalar fraction worked. Scalar and `None`
+  values are unchanged.
 
 ## [1.0.0] - 2026-11-12
 

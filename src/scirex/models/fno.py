@@ -275,9 +275,10 @@ class FNO(BaseModel, name="FNO"):
         # Submodule stored under _domain_padding_module to avoid
         # overwriting class field.
         self._domain_padding_module: DomainPadding | None
+        # Flax stores a list field as a tuple, so accept both.
         _dp = self.domain_padding
         if _dp is not None and (
-            (isinstance(_dp, list) and sum(_dp) > 0)
+            (isinstance(_dp, list | tuple) and sum(_dp) > 0)
             or (isinstance(_dp, float | int) and _dp > 0)
         ):
             self._domain_padding_module = DomainPadding(

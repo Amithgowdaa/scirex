@@ -437,6 +437,30 @@ def test_fno_domain_padding_pad_and_unpad() -> None:
     assert list(out.shape) == [BATCH, 1, S, S]
 
 
+@pytest.mark.parametrize("domain_padding", [[0.25, 0.25], (0.25, 0.25)])
+def test_fno_per_dimension_domain_padding(
+    domain_padding: list[float] | tuple[float, float],
+) -> None:
+    """Per-dimension domain_padding, given as a list (which Flax stores as a
+    tuple) or a tuple, pads exactly as the same scalar fraction does, and
+    differs from no padding."""
+    kwargs: dict[str, Any] = dict(
+        in_channels=3,
+        out_channels=1,
+        n_modes=(MODES, MODES),
+        hidden_channels=WIDTH,
+        n_layers=N_LAYERS,
+    )
+    x = _input(2)
+    model = FNO(domain_padding=domain_padding, **kwargs)
+    params = model.init(jax.random.PRNGKey(0), x)
+    out = model.apply(params, x)
+    out_scalar = FNO(domain_padding=0.25, **kwargs).apply(params, x)
+    out_none = FNO(domain_padding=None, **kwargs).apply(params, x)
+    assert jnp.array_equal(out, out_scalar)
+    assert float(jnp.abs(out - out_none).max()) > 1e-3
+
+
 # ---------------------------------------------------------------------------
 # resolution_scaling_factor as a scalar float (source lines 261-262)
 # ---------------------------------------------------------------------------
