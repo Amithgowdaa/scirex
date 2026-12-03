@@ -82,6 +82,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decodes the output instead of comparing it, still normalised, against the physical
   target (before, the attribute was not set at construction and `preprocess` raised an
   `AttributeError` unless the user set it). Training is unchanged.
+- `MeshDataModule` (and `CarCFDDatasetjax`) now handles a mesh whose signed-distance
+  computation fails correctly. Such a mesh is skipped, but the attributes of the later
+  meshes were then read into the wrong samples by their original position (or raised an
+  `IndexError`), and the training split was shortened by the number of all skipped
+  meshes, so a skipped test mesh moved the last training mesh into the test split.
+  Attributes now follow the surviving meshes and only skipped training meshes shorten
+  the training split. Loading is unchanged when every mesh computes its distances, as
+  for the released Car-CFD data.
 
 ## [1.0.0] - 2026-11-12
 

@@ -285,6 +285,68 @@ def test_mesh_datamodule_rejects_non_list_query_res(tmp_path) -> None:
         )
 
 
+def _build_box_dataset(root, n_cars=4, n_train=2):
+    """Boxes of width 1 + k; car k has press == 10 * k at every vertex."""
+    ds_root = root / "boxes"
+    inds = [f"c{k}" for k in range(n_cars)]
+    for k, ind in enumerate(inds):
+        d = ds_root / "data" / ind
+        d.mkdir(parents=True)
+        mesh = o3d.geometry.TriangleMesh.create_box(1.0 + k, 1.0, 1.0)
+        o3d.io.write_triangle_mesh(str(d / "tri_mesh.ply"), mesh)
+        np.save(str(d / "press.npy"), np.full((8,), 10.0 * k, dtype=np.float32))
+    (ds_root / "train.txt").write_text(",".join(inds[:n_train]))
+    (ds_root / "test.txt").write_text(",".join(inds[n_train:]))
+    return ds_root
+
+
+def _car_ids(mdm, dataset):
+    """Recover (car from geometry, car from press) for every sample of a split."""
+    ids = []
+    for sample in dataset.data_list:
+        # global box spans x in [0, 4]; car k ends at x = (1 + k) / 4 after scaling
+        geom = round(float(jnp.max(sample["vertices"][:, 0])) * 4) - 1
+        press = mdm.normalizers["press"].inverse_transform(sample["press"])
+        ids.append((geom, round(float(jnp.mean(press)) / 10.0)))
+    return ids
+
+
+@pytest.mark.parametrize(
+    "failing, train_ids, test_ids",
+    [
+        (None, [0, 1], [2, 3]),
+        (1, [0], [2, 3]),  # a training car
+        (2, [0, 1], [3]),  # the first test car
+        (3, [0, 1], [2]),  # the last test car
+    ],
+)
+def test_mesh_datamodule_skipped_mesh_keeps_split_and_attributes(
+    tmp_path, monkeypatch, failing, train_ids, test_ids
+) -> None:
+    """A mesh whose distance computation fails is dropped from its own split only,
+    and every remaining sample keeps its own attributes."""
+    _build_box_dataset(tmp_path)
+    original = MeshDataModule.compute_distances
+    calls = {"n": 0}
+
+    def flaky(self, mesh, query_points, signed_distance=True):
+        position = calls["n"]
+        calls["n"] += 1
+        if position == failing:
+            raise RuntimeError("simulated distance failure")
+        return original(self, mesh, query_points, signed_distance)
+
+    monkeypatch.setattr(MeshDataModule, "compute_distances", flaky)
+    mdm = MeshDataModule(
+        root_dir=tmp_path,
+        item_dir_name="boxes",
+        query_res=[4, 4, 4],
+        attributes=["press"],
+    )
+    assert _car_ids(mdm, mdm.train_data) == [(k, k) for k in train_ids]
+    assert _car_ids(mdm, mdm.test_data) == [(k, k) for k in test_ids]
+
+
 def test_compute_distances_unsigned(module) -> None:
     """compute_distances(signed_distance=False) takes the unsigned distance branch."""
     box = o3d.geometry.TriangleMesh.create_box(1.0, 1.0, 1.0)

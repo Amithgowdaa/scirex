@@ -180,7 +180,8 @@ class MeshDataModule:
 
         # Process data from meshes
         data: list[dict[str, Any]] = []
-        deleted_meshes = []
+        data_ind: list[str] = []  # mesh id of each entry of `data`
+        deleted_meshes: list[int] = []  # positions in mesh_ind of skipped meshes
         self.time_to_distance = 0.0
 
         for i, mesh in enumerate(meshes):
@@ -217,7 +218,7 @@ class MeshDataModule:
                     )
                     elapsed = default_timer() - tt
                 except Exception:
-                    deleted_meshes.append(mesh_ind[i])
+                    deleted_meshes.append(i)
                     continue
 
                 self.time_to_distance += elapsed
@@ -228,12 +229,14 @@ class MeshDataModule:
                 )
 
             data.append(item_dict)
+            data_ind.append(mesh_ind[i])
 
         self.time_to_distance /= len(meshes) if len(meshes) > 0 else 1
 
         del meshes
         # Normalize data
-        n_train -= len(deleted_meshes)
+        # Only skipped training meshes shorten the training split.
+        n_train -= sum(1 for i in deleted_meshes if i < n_train)
 
         # SDF and triangle-area bounds: training cars only (data[0:n_train]).
         min_dist, max_dist = self.get_bounds_from_data(data[0:n_train], "distance")
@@ -259,14 +262,12 @@ class MeshDataModule:
         # Load non-mesh data
         self.normalizers: dict[str, UnitGaussianNormalizer] | None = None
         if attributes is not None:
-            for j, ind in enumerate(mesh_ind):
-                if ind in deleted_meshes:
-                    continue
+            for data_dict, ind in zip(data, data_ind, strict=True):
                 for attr in attributes:
                     path = str(data_dir / (ind + "/" + attr + ".npy"))
                     attr_data = np.load(path)
 
-                    data[j][attr] = jnp.array(attr_data, dtype=jnp.float32)
+                    data_dict[attr] = jnp.array(attr_data, dtype=jnp.float32)
 
             # Compute the Gaussian normalizers (mean/std). NOTE: `data` holds
             # every loaded car, train AND test (n_train + n_test), so these
