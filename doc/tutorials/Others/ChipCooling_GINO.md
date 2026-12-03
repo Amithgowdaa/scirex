@@ -647,7 +647,10 @@ truth and absolute error.
 ![Full 500-epoch run: prediction, truth and absolute error on one test simulation](../../assets/benchmarks/chip_cooling_gino/contour.png)
 
 Training and test loss per epoch of the same run (standardised units; the
-final test loss is 0.0214):
+final test loss is 0.0214). GINO trains and is evaluated one sample at a time,
+so each point is the mean of the per-sample relative L2 over the epoch, in
+standardised units; the other models' curves pool each minibatch instead. The
+table below has the per-sample relative L2 in kelvin that `infer.py` reports.
 
 ![Full 500-epoch run: training and test loss](../../assets/benchmarks/chip_cooling_gino/error_curve.png)
 

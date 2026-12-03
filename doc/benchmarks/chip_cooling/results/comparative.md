@@ -94,7 +94,7 @@ strictly comparable:
   subset of 90 nodes; that model did not generalise to the rest of the mesh
   (see [Earlier 90-node run](#earlier-90-node-run)).
 
-The models train on standardized temperatures, so their training curves are in standardized units. The final-epoch test relative L2 in those units is 0.0035 (FNO), 0.0190 (WNO), 0.0214 (GINO) and 0.024 (Transolver); the table above is in kelvin.
+The models train on standardized temperatures, so their training curves are in standardized units. The final-epoch test relative L2 in those units, the last point of the test curves under [Error curves](#error-curves), is 0.0035 (FNO), 0.0190 (WNO), 0.0214 (GINO) and 0.024 (Transolver). Most of the gap to the table comes from the units. The relative L2 in kelvin divides the error by the norm of the absolute temperature, about 392 K per point (mean 390 K), and the standardized one divides it by the spread about the training mean, about 47 K per point (the training standard deviation). For FNO, 0.0035 × 47.3 / 392 = 0.042%, close to the 0.041% in the table. The rest comes from how the errors are pooled. The curve value pools each minibatch into one norm, with batch sizes that differ between the models, and for FNO and WNO that norm covers the in-domain cells only (the mask in `train.py`). The table is the mean of the per-sample values.
 
 - **GINO.** The gap between RMSE and MAE comes from a small number of nodes with large errors: 0.6% of test nodes are off by more than 5 K, and the median per-sample maximum error is about 20 K, while the typical node error stays well under 1 K. Unlike the grid models, it is evaluated on the native mesh nodes.
 - **Transolver.** Train and test errors end at the same level (0.0239 and 0.0241), so the run underfits rather than overfits, and both were still falling when the learning rate reached its floor.
@@ -118,7 +118,7 @@ higher.
 
 ### Error curves
 
-Training and test relative L2 per epoch of the four runs (standardized units):
+Training and test relative L2 per epoch of the four runs (standardized units). These curves are not the per-sample metric of the tables above. Each point is the mean, over the minibatches of the epoch, of the relative L2 pooled over each minibatch (one norm over all its samples), and the batch size differs between the models: 8 for FNO and WNO, 4 for Transolver and 1 for GINO, whose curves are therefore per-sample means. The training curve is averaged over the minibatches as the weights change during the epoch. For FNO and WNO the pooled norm covers the in-domain cells only. The tables report the relative L2 of each test sample in kelvin, computed by `infer.py`, averaged over the 400 test samples. The change of units alone makes the standardized values about 8 times the kelvin ones (see [Accuracy](#accuracy)).
 
 ![Chip-cooling error curves, all four models](../../../assets/benchmarks/chip_cooling_comparison/error_curve.png)
 

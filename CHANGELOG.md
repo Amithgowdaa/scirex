@@ -123,6 +123,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   range, the training loss and the reported test error. The guide now says so and
   recommends subsampling every mesh to the same number of points or interpolating onto
   common points, or a custom one-sample-per-step loop as in the AirfRANS benchmark.
+- Chip-cooling benchmark page and tutorials: the training curves (`error_curve.png`)
+  were presented next to the per-sample metrics without saying how they differ. Each
+  curve point is the mean over the epoch's minibatches of the relative L2 pooled over
+  each minibatch, in standardised units, with batch size 8 (FNO, WNO), 4 (Transolver)
+  or 1 (GINO); the tables report the per-sample relative L2 in kelvin from `infer.py`.
+  The captions now state this, and the benchmark page shows that the change of units
+  accounts for most of the gap (0.0035 standardized against 0.041% in kelvin for FNO).
+  Figures and reported numbers are unchanged.
 
 ## [1.0.0] - 2026-11-12
 

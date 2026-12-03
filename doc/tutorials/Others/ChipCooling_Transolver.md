@@ -570,7 +570,9 @@ truth and absolute error.
 ![Full 500-epoch run: prediction, truth and absolute error on one test simulation](../../assets/benchmarks/chip_cooling_transolver/contour.png)
 
 Training and test loss per epoch of the same run (standardised units; the
-final test loss is 0.0241):
+final test loss is 0.0241). Each point is the mean, over the minibatches of 4 samples of the
+epoch, of the relative L2 pooled over each minibatch, so it is not the
+per-sample relative L2 in kelvin that `infer.py` reports in the table below.
 
 ![Full 500-epoch run: training and test loss](../../assets/benchmarks/chip_cooling_transolver/error_curve.png)
 
