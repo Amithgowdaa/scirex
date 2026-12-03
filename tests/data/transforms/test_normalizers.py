@@ -18,6 +18,7 @@ the JAX/XLA test fast while preserving the 5D reduction structure.
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flaky import flaky
 
@@ -156,9 +157,88 @@ def test_UnitGaussianNormalizer_masked_fit_runs() -> None:
     data = jnp.arange(2 * 4, dtype=jnp.float32).reshape(2, 4)
     mask = jnp.array([1, 1, 0, 0])
     normalizer = UnitGaussianNormalizer.create(axis=(0, 1), mask=mask).fit(data)
-    assert normalizer.mean.shape == (1, 4)
+    assert normalizer.mean.shape == (1, 1)
     assert jnp.all(jnp.isfinite(normalizer.mean))
     assert jnp.all(jnp.isfinite(normalizer.std))
+
+
+def test_UnitGaussianNormalizer_masked_fit_ignores_padding() -> None:
+    """mask == 0 marks padding: the statistics are those of the valid entries
+    only (here 1, 2, 3, 3, 4, 5: mean 3, population variance 5/3)."""
+    data = jnp.array(
+        [
+            [1.0, 2.0, 3.0, 1000.0, 1000.0, 1000.0],
+            [3.0, 4.0, 5.0, 1000.0, 1000.0, 1000.0],
+        ]
+    )
+    mask = jnp.array([1, 1, 1, 0, 0, 0])
+    normalizer = UnitGaussianNormalizer.create(axis=(0, 1), mask=mask).fit(data)
+    assert normalizer.mean.shape == normalizer.std.shape == (1, 1)
+    assert jnp.allclose(normalizer.mean, 3.0, rtol=1e-6)
+    assert jnp.allclose(normalizer.std, jnp.sqrt(5.0 / 3.0), rtol=1e-6)
+    assert int(jnp.sum(normalizer.n_elements)) == 6
+
+
+def test_UnitGaussianNormalizer_masked_matches_valid_entries_per_channel() -> None:
+    """Per-channel masked statistics (axis over batch and points) equal the
+    unmasked statistics of the valid entries of each channel, have the shape
+    of the unmasked statistics, and partial_fit over several batches agrees
+    with fit on all data."""
+    key = jax.random.PRNGKey(7)
+    data = jax.random.normal(key, (6, 2, 5)) * 3.0 + 1.0
+    # channel 0 keeps points 0..2, channel 1 keeps points 0..3
+    mask = jnp.array([[1, 1, 1, 0, 0], [1, 1, 1, 1, 0]])
+    padded = jnp.where(mask == 1, data, 1e3)
+    axis = (0, 2)
+
+    masked = UnitGaussianNormalizer.create(axis=axis, mask=mask).fit(padded)
+    unmasked = UnitGaussianNormalizer.create(axis=axis).fit(padded)
+    assert masked.mean.shape == masked.std.shape == unmasked.mean.shape == (1, 2, 1)
+
+    for c, n_valid in enumerate((3, 4)):
+        valid = data[:, c, :n_valid]
+        assert jnp.allclose(masked.mean[0, c, 0], jnp.mean(valid), rtol=1e-5)
+        assert jnp.allclose(masked.std[0, c, 0], jnp.std(valid), rtol=1e-5)
+
+    incremental = UnitGaussianNormalizer.create(axis=axis, mask=mask).partial_fit(
+        padded, batch_size=2
+    )
+    assert incremental.mean.shape == masked.mean.shape
+    assert jnp.allclose(incremental.mean, masked.mean, rtol=1e-5)
+    assert jnp.array_equal(incremental.n_elements, masked.n_elements)
+
+
+@pytest.mark.parametrize("offset", [300.0, 1e4])
+def test_UnitGaussianNormalizer_masked_std_with_large_mean(offset: float) -> None:
+    """The masked std keeps its precision when the mean is large compared with
+    the std (here std 1); E[x^2] - E[x]^2 in float32 loses it to
+    cancellation."""
+    rng = np.random.default_rng(0)
+    data = (rng.standard_normal((16, 1000)) + offset).astype(np.float32)
+    mask = jnp.ones((1000,))
+    normalizer = UnitGaussianNormalizer.create(axis=(0, 1), mask=mask).fit(
+        jnp.asarray(data)
+    )
+    expected = np.std(data.astype(np.float64))
+    assert np.allclose(np.asarray(normalizer.std), expected, rtol=1e-4)
+
+
+def test_UnitGaussianNormalizer_masked_empty_channel_is_finite() -> None:
+    """A channel without included entries gets mean 0 and std 0 instead of
+    NaN, in fit and partial_fit, and transform stays finite."""
+    data = jax.random.normal(jax.random.PRNGKey(3), (3, 2, 4))
+    mask = jnp.array([[1, 1, 0, 0], [0, 0, 0, 0]])
+    axis = (0, 2)
+    for normalizer in (
+        UnitGaussianNormalizer.create(axis=axis, mask=mask).fit(data),
+        UnitGaussianNormalizer.create(axis=axis, mask=mask).partial_fit(
+            data, batch_size=1
+        ),
+    ):
+        assert jnp.allclose(normalizer.mean[0, 0, 0], jnp.mean(data[:, 0, :2]))
+        assert normalizer.mean[0, 1, 0] == 0.0
+        assert normalizer.std[0, 1, 0] == 0.0
+        assert jnp.all(jnp.isfinite(normalizer.transform(data)))
 
 
 def test_UnitGaussianNormalizer_masked_incremental_runs() -> None:

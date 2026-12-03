@@ -71,7 +71,25 @@ class UnitGaussianNormalizer:
         axis: int | Sequence[int] | None = None,
         mask: jnp.ndarray | None = None,
     ) -> "UnitGaussianNormalizer":
-        """Initialize the normalizer."""
+        """Initialize the normalizer.
+
+        Parameters
+        ----------
+        eps : float, optional
+            Added to the std in `transform` to avoid division by zero.
+            Default: 1e-7.
+        axis : int or sequence of int, optional
+            Axes to reduce over when computing the mean and std, including the
+            batch axis (typically 0). The statistics keep these axes with size
+            1. If None, reduce over all axes (scalar mean and std).
+        mask : jnp.ndarray, optional
+            Array with the shape of one sample (the data without its batch
+            axis), non-zero at the entries to include in the statistics and 0
+            at the entries to ignore (e.g. padding). Requires `axis`. The mean,
+            std and element count are then taken over the included entries
+            only. A statistic with no included entries gets mean 0 and std 0,
+            so `transform` divides those entries by `eps`.
+        """
         if isinstance(axis, int):
             axis = (axis,)
         elif axis is not None:
@@ -95,7 +113,7 @@ class UnitGaussianNormalizer:
 
         while count < n_samples:
             samples = data_batch[count : count + batch_size]
-            if state.n_elements > 0:
+            if jnp.any(jnp.asarray(state.n_elements) > 0):
                 state = state.incremental_update_mean_std(samples)
             else:
                 state = state.update_mean_std(samples)
@@ -128,19 +146,25 @@ class UnitGaussianNormalizer:
                 "Error: axis must be provided (via create()) whenever mask is set,"
                 " since masked reduction needs to know which axes to reduce over"
             )
-            batch_size = data_batch.shape[0]
-            axis_no_batch = tuple(i - 1 for i in self.axis if i > 0)
+            # The mask has the shape of one sample and broadcasts over the batch
+            # axis. Ignored entries (mask == 0) are zeroed and not counted.
+            valid = jnp.broadcast_to(self.mask != 0, data_batch.shape)
+            masked_data = jnp.where(valid, data_batch, 0.0)
 
-            # Pure equivalent of: data_batch[:, self.mask == 1] = 0
-            masked_data = jnp.where(self.mask == 1, 0.0, data_batch)
+            n_elements = jnp.sum(valid, axis=self.axis, keepdims=True)
+            # At least 1, so that a statistic with no included entries gets
+            # mean 0 and std 0 instead of NaN.
+            n_safe = jnp.maximum(n_elements, 1)
 
-            n_elements = jnp.count_nonzero(self.mask, axis=axis_no_batch) * batch_size
-
-            mean = jnp.sum(masked_data, axis=axis_no_batch, keepdims=True) / n_elements
+            mean = jnp.sum(masked_data, axis=self.axis, keepdims=True) / n_safe
             squared_mean = (
-                jnp.sum(masked_data**2, axis=axis_no_batch, keepdims=True) / n_elements
+                jnp.sum(masked_data**2, axis=self.axis, keepdims=True) / n_safe
             )
-            std = jnp.std(data_batch, axis=self.axis, keepdims=True)
+            # Two-pass population std (ddof 0) of the included entries, as
+            # jnp.std in the unmasked branch; squared_mean - mean**2 would lose
+            # the std to cancellation when |mean| >> std.
+            sq_dev = jnp.where(valid, (data_batch - mean) ** 2, 0.0)
+            std = jnp.sqrt(jnp.sum(sq_dev, axis=self.axis, keepdims=True) / n_safe)
 
         # Instead of `self.mean = mean`, we return an updated copy (Functional Purity)
         # flax.struct.dataclass injects `replace()` dynamically; mypy can't see it.
@@ -180,16 +204,19 @@ class UnitGaussianNormalizer:
                 "Error: axis must be provided (via create()) whenever mask is set,"
                 " since masked reduction needs to know which axes to reduce over"
             )
-            axis = tuple(i - 1 for i in self.axis if i > 0)
-            n_elements = jnp.count_nonzero(self.mask, axis=axis) * data_batch.shape[0]
-            masked_data = jnp.where(self.mask == 1, 0.0, data_batch)
+            axis = self.axis
+            valid = jnp.broadcast_to(self.mask != 0, data_batch.shape)
+            n_elements = jnp.sum(valid, axis=axis, keepdims=True)
+            masked_data = jnp.where(valid, data_batch, 0.0)
 
         total_elements = self.n_elements + n_elements
+        # At least 1, so that a statistic with no included entries stays finite.
+        n_safe = jnp.maximum(total_elements, 1)
 
-        mean = (1.0 / total_elements) * (
+        mean = (1.0 / n_safe) * (
             self.n_elements * self.mean + jnp.sum(masked_data, axis=axis, keepdims=True)
         )
-        squared_mean = (1.0 / total_elements) * (
+        squared_mean = (1.0 / n_safe) * (
             self.n_elements * self.squared_mean
             + jnp.sum(masked_data**2, axis=axis, keepdims=True)
         )

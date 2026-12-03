@@ -190,6 +190,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `n_modes == max_n_modes`), so released models and checkpoints give bit-identical
   outputs.
 
+- `UnitGaussianNormalizer` with a `mask` now computes the statistics of the entries where
+  the mask is non-zero only, the convention stated in its docstring and in
+  neuraloperator. Before, it zeroed the entries where `mask == 1` and counted them as the
+  valid ones, reduced over the given axes minus the batch axis, and took the std of the
+  unmasked data, so padded data with valid values 1 to 5 gave the mean
+  `[0 0 0 333.3 333.3 333.3]` (shape `(1, 6)`) instead of 3. The mean, std and element
+  count are now reduced over `axis` including the batch axis, have the shape of the
+  unmasked statistics, and the std is the population std of the included entries,
+  computed in two passes as without a mask. A statistic with no included entries gets
+  mean 0 and std 0 instead of NaN. Normalizers without a mask are unchanged; no released
+  benchmark uses a mask.
+
 ## [1.0.0] - 2026-11-12
 
 First release of ScireX: a JAX/Flax library of neural operators for scientific machine
