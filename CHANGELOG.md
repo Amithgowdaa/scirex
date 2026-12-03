@@ -52,6 +52,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Checkpoints already written for such models, e.g. `WNO(1, 1, 8, 2, 2, (16, 16), "haar")`,
   now load with the positional value (`wavelet="haar"`), and too many positional
   arguments raise a `TypeError` naming the model.
+- `GINO.precompute_neighbors` with `gno_weighting_function` set no longer stores squared
+  distances (`weights`) in `neighbors_in`; only `neighbors_out` carries them, since only
+  the output GNO has a weighting function. `IntegralTransform` now ignores a `weights`
+  entry in `neighbors` when it has no `weighting_fn`. Previously the input GNO, which has
+  no weighting function, multiplied each kernel term by the squared distance and summed
+  instead of averaging over the neighbourhood. Models without `gno_weighting_function`,
+  which include every released benchmark, are unchanged.
 
 ## [1.0.0] - 2026-11-12
 

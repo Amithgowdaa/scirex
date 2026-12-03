@@ -388,6 +388,58 @@ def test_native_neighbor_search_return_norm(backend: str) -> None:
         assert len(result["weights"]) == len(indices)
 
 
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_native_neighbor_search_collinear_indices(backend: str) -> None:
+    """Four collinear points one unit apart, radius 1.1: every point is its own
+    neighbour and has its immediate left and right neighbours."""
+    with jax.default_device(jax.devices(backend)[0]):
+        pts = jnp.array([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0]])
+        result = native_neighbor_search(data=pts, queries=pts, radius=1.1)
+        assert result["neighbors_index"].tolist() == [0, 1, 0, 1, 2, 1, 2, 3, 2, 3]
+        assert result["neighbors_row_splits"].tolist() == [0, 2, 5, 8, 10]
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_native_neighbor_search_matches_brute_force(backend: str) -> None:
+    """Indices, row splits and squared distances on random point clouds equal a
+    brute-force numpy search, and agree with the chunked search that
+    `NeighborSearch` falls back to and with the KD-tree search."""
+    rng = np.random.default_rng(0)
+    data = rng.random((60, 2)).astype(np.float32)
+    queries = rng.random((25, 2)).astype(np.float32)
+    radius = 0.25
+    dists = np.linalg.norm(
+        queries[:, None, :].astype(np.float64) - data[None, :, :], axis=-1
+    )
+    # no pair sits on the sphere, so float32 and float64 agree on the mask
+    assert np.abs(dists - radius).min() > 1e-4
+    rows, cols = np.nonzero(dists <= radius)
+    ref_splits = np.concatenate([[0], np.cumsum(np.bincount(rows, minlength=25))])
+
+    with jax.default_device(jax.devices(backend)[0]):
+        result = native_neighbor_search(
+            data=jnp.asarray(data),
+            queries=jnp.asarray(queries),
+            radius=radius,
+            return_norm=True,
+        )
+        chunked = native_neighbor_search_chunked(
+            data=jnp.asarray(data), queries=jnp.asarray(queries), radius=radius
+        )
+
+    np.testing.assert_array_equal(result["neighbors_index"], cols)
+    np.testing.assert_array_equal(result["neighbors_row_splits"], ref_splits)
+    np.testing.assert_allclose(result["weights"], dists[rows, cols] ** 2, rtol=1e-5)
+    np.testing.assert_array_equal(chunked["neighbors_index"], cols)
+    np.testing.assert_array_equal(chunked["neighbors_row_splits"], ref_splits)
+
+    kd = kdtree_neighbor_search(data, queries, radius)
+    np.testing.assert_array_equal(kd["neighbors_row_splits"], ref_splits)
+    for q in range(len(queries)):
+        lo, hi = ref_splits[q], ref_splits[q + 1]
+        assert sorted(kd["neighbors_index"][lo:hi]) == cols[lo:hi].tolist()
+
+
 # ---------------------------------------------------------------------------
 # native_neighbor_search_chunked_optimized (lines 435-492)
 # ---------------------------------------------------------------------------

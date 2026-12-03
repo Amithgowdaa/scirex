@@ -131,7 +131,11 @@ class IntegralTransform(nn.Module):
             "segment_ids", and "counts". For descriptions
             see NeighborSearch and pad_neighbor_data.
             If batch > 1, the neighbors must be constant
-            across the entire batch.
+            across the entire batch. An optional "weights"
+            entry holds the squared distances of a
+            `return_norm=True` search and is read only
+            through `weighting_fn`. Quadrature weights go
+            through `weights=`.
         x : jnp.ndarray of shape [m, d2], default None
             m points of dimension d2 over which the
             output function is defined. If None,
@@ -198,7 +202,11 @@ class IntegralTransform(nn.Module):
                 )
             rep_features = rep_features * in_features
 
-        nbr_weights = neighbors.get("weights")
+        # A "weights" entry in `neighbors` holds the squared distances of a
+        # `return_norm=True` search, which only enter through `weighting_fn`.
+        nbr_weights = (
+            neighbors.get("weights") if self.weighting_fn is not None else None
+        )
         if nbr_weights is None:
             nbr_weights = weights
         if nbr_weights is None and self.weighting_fn is not None:

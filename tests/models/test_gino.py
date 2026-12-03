@@ -634,6 +634,45 @@ def test_gino_precompute_neighbors_basic() -> None:
             assert "neighbors_row_splits" in sample["neighbors_in"]
 
 
+def test_gino_precompute_neighbors_weights_only_for_out_gno() -> None:
+    """With a weighting function, only the output GNO's neighbours carry
+    squared distances: the input GNO has no weighting function and averages
+    over its neighbours, so its neighbours must not carry weights."""
+    model = GINO(
+        in_channels=IN_CHANNELS,
+        out_channels=OUT_CHANNELS,
+        gno_coord_dim=2,
+        gno_use_open3d=False,
+        fno_n_modes=(2, 2),
+        gno_weighting_function="half_cos",
+        gno_weight_function_scale=1.0,
+        in_gno_radius=0.3,
+        out_gno_radius=0.3,
+    )
+    grid = np.linspace(0.0, 1.0, 4, dtype=np.float32)
+    latent_grid = np.stack(np.meshgrid(grid, grid, indexing="ij"), axis=-1)
+    vertices = np.random.RandomState(0).uniform(0, 1, (40, 2)).astype(np.float32)
+    dataset = SimpleNamespace(
+        constant={"query_points": latent_grid},
+        data_list=[{"vertices": vertices}],
+    )
+
+    model.precompute_neighbors(dataset)
+
+    sample = dataset.data_list[0]
+    assert "weights" not in sample["neighbors_in"]
+    nbrs_out = sample["neighbors_out"]
+    latent_flat = latent_grid.reshape(-1, 2)
+    splits = np.asarray(nbrs_out["neighbors_row_splits"])
+    query_of_edge = np.repeat(np.arange(len(vertices)), np.diff(splits))
+    sq_dists = np.sum(
+        (latent_flat[np.asarray(nbrs_out["neighbors_index"])] - vertices[query_of_edge])
+        ** 2,
+        axis=-1,
+    )
+    np.testing.assert_allclose(nbrs_out["weights"], sq_dists, rtol=1e-6)
+
+
 def test_gino_precompute_neighbors_with_log_dir(tmp_path: Path) -> None:
     """precompute_neighbors writes log files when log_dir is provided
     (lines 474-484)."""

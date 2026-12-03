@@ -287,6 +287,7 @@ def test_with_weights_unbatched_shape(backend: str) -> None:
         it = IntegralTransform(
             channel_mlp_layers=MLP_LAYERS,
             transform_type="linear_kernelonly",
+            weighting_fn=lambda w: w,
         )
         params = it.init(key, y=y, neighbors=neighbors_w, x=x)
         out = cast(jnp.ndarray, it.apply(params, y=y, neighbors=neighbors_w, x=x))
@@ -309,6 +310,7 @@ def test_with_weights_batched_shape(backend: str) -> None:
         it = IntegralTransform(
             channel_mlp_layers=MLP_LAYERS,
             transform_type="linear",
+            weighting_fn=lambda w: w,
         )
         params = it.init(key, y=y, neighbors=neighbors_w, x=x, f_y=f_y)
         out = cast(
@@ -316,3 +318,29 @@ def test_with_weights_batched_shape(backend: str) -> None:
         )
         assert out.shape == (2, N_QUERY, OUT_CHANNELS)
         assert jnp.all(jnp.isfinite(out))
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_neighbor_weights_ignored_without_weighting_fn(backend: str) -> None:
+    """Squared distances in `neighbors["weights"]` only enter through a
+    weighting function: without one the transform is the plain mean over each
+    neighbourhood, whether or not the key is present."""
+    with jax.default_device(jax.devices(backend)[0]):
+        key = jax.random.PRNGKey(10)
+        k1, k2 = jax.random.split(key)
+        y = jax.random.uniform(k1, (N_DATA, COORD_DIM))
+        x = y[:N_QUERY]
+        f_y = jax.random.normal(k2, (N_DATA, OUT_CHANNELS))
+        neighbors = _make_neighbors(y, x)
+        n_edges = int(neighbors["counts"].sum())
+        neighbors_w = dict(neighbors)
+        neighbors_w["weights"] = jnp.full(n_edges, 0.25, dtype=jnp.float32)
+        it = IntegralTransform(
+            channel_mlp_layers=MLP_LAYERS,
+            transform_type="linear",
+            reduction="mean",
+        )
+        params = it.init(key, y=y, neighbors=neighbors, x=x, f_y=f_y)
+        plain = it.apply(params, y=y, neighbors=neighbors, x=x, f_y=f_y)
+        with_key = it.apply(params, y=y, neighbors=neighbors_w, x=x, f_y=f_y)
+        np.testing.assert_array_equal(np.asarray(with_key), np.asarray(plain))

@@ -625,6 +625,8 @@ class GINO(BaseModel, name="gino"):
         # of Flax's init/apply lifecycle, and Flax wraps every method on this class.
         from ..layers.blocks.neighbor_search import kdtree_neighbor_search as _ns_fn
 
+        # Only the output GNO has a weighting function, so only its neighbours
+        # carry squared distances; the input GNO averages over its neighbours.
         return_norm = self.gno_weighting_function is not None
 
         def _to_jnp(t: Any) -> Any:
@@ -641,7 +643,7 @@ class GINO(BaseModel, name="gino"):
                         data=np.asarray(vertices),
                         queries=np.asarray(latent_queries_flat),
                         radius=self.in_gno_radius,
-                        return_norm=return_norm,
+                        return_norm=False,
                     )
 
                 out_p = (

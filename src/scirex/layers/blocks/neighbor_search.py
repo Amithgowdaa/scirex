@@ -126,6 +126,11 @@ def native_neighbor_search(
         centers of neighborhoods
     radius : float
         size of each neighborhood
+
+    Notes
+    -----
+    The number of neighbours depends on the data, so this function cannot be
+    traced by `jax.jit`; run it eagerly, outside the jitted step.
     """
     nbr_dict = {}
 
@@ -145,11 +150,9 @@ def native_neighbor_search(
         all_dists <= radius, all_dists, 0.0
     )  # i,j is nonzero if j is i's neighbor
 
-    nbr_indices = jnp.nonzero(dists, size=dists.size)[1]  # only keep the column indices
-
-    # filter to only actual nonzero entries
-    mask = dists.reshape(-1) > 0
-    nbr_indices = nbr_indices[mask]
+    # column indices of the nonzero entries in row-major order, i.e. the
+    # neighbours of each query in turn
+    nbr_indices = jnp.nonzero(dists)[1]
 
     if return_norm:
         weights = dists[dists > 0]
