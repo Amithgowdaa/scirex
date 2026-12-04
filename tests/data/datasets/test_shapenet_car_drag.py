@@ -165,4 +165,6 @@ def test_load_surface_mesh_values_stay_on_their_vertices(tmp_path: Path) -> None
     field = file_points @ np.array([1.0, 10.0, 100.0])
 
     points, quads = load_surface_mesh(path)
-    np.testing.assert_allclose(field[quads], points[quads] @ np.array([1.0, 10.0, 100.0]))
+    np.testing.assert_allclose(
+        field[quads], points[quads] @ np.array([1.0, 10.0, 100.0])
+    )
