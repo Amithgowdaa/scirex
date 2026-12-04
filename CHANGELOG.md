@@ -239,10 +239,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   axes whatever `axis` was (`iterative_resample` over axes `[-2, -1]` now scales both).
   It is used by the skip connection of `FNOBlocks` when the resolution changes.
 
-  None of these four resolution-change fixes affects a model run at its training
-  resolution (no scaling factor or output shape, a grid of at least `n_modes`,
-  `n_modes == max_n_modes`), so released models and checkpoints give bit-identical
-  outputs.
+  These four fixes change the outputs of a model that changes resolution. A checkpoint
+  saved by 1.0.0 with a `resolution_scaling_factor` other than 1 gives different outputs
+  and has no upgrade path: in a test, FNO checkpoints saved by 1.0.0 with factors
+  `[1, 2]`, `2` and `0.5` differed from their 1.0.0 outputs by up to 0.04 to 0.13, the
+  size of the outputs themselves. Their weights were fitted to the old resampling, so
+  retrain such models or keep using 1.0.0 for them. The same holds for a model run with
+  `output_shape`, on a grid coarser than `n_modes`, or with `n_modes < max_n_modes`.
+  A model with none of these gives bit-identical outputs; this includes every released
+  benchmark model run at its benchmark resolution.
 
 - `UnitGaussianNormalizer` with a `mask` now computes the statistics of the entries where
   the mask is non-zero only, the convention stated in its docstring and in
