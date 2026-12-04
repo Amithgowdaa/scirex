@@ -30,6 +30,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `FNO` raises `ValueError` when an explicit `output_shape` is given together with
+  `domain_padding`. The shapes apply to the padded domain, so the final unpad returned
+  a wrong size without an error (16 x 16 for `output_shape=(24, 24)` on a 16 x 16 input
+  with `domain_padding=0.25`). Without `domain_padding`, `output_shape` is unchanged.
+- `FNO` is now version 0.2.0, with a checkpoint upgrade like GINO's. A per-dimension
+  `domain_padding` (list or tuple) is now applied, but up to 0.1.0 it never was, so a
+  0.1.0 checkpoint that stores one is rebuilt with `domain_padding=0.0` and keeps its
+  outputs; a scalar `domain_padding` was applied and is kept.
+- `FNO` and `GINO` checkpoints saved before 0.2.0 with a non-zero `channel_mlp_dropout`
+  (`fno_channel_mlp_dropout`) load again, with the rate set to 0 and a warning. The rate
+  was never applied, and since it is now rejected such checkpoints failed to load.
+- `GINO` with `fno_domain_padding` and `fno_resolution_scaling_factor` unpads the latent
+  grid with the total scaling of all the FNO blocks per dimension, as `FNO` does. It
+  used the per-layer factor, so the latent grid came back at a wrong size (28 x 28
+  instead of 32 x 32 for an 8 x 8 grid, factor 2 and two layers), and a per-layer factor
+  list such as `[2, 1, 1]` failed at setup.
+- `validate_scaling_factor` accepts per-layer factors whose inner lists Flax stored as
+  tuples. It returned None for them, so `FNO(resolution_scaling_factor=[[2, 1], [0.5,
+  1.5]])` failed with `'NoneType' object is not subscriptable`.
+- `SpectralConv` on real data upsampled from an odd grid to an even one keeps the
+  imaginary part of the input's highest frequency. It was zeroed as if it were the
+  output's Nyquist frequency, so the output was not the band-limited interpolation of
+  the same-resolution output (error 8e-2 for 9 -> 18 points); it now matches it.
+- Documentation: `GINO` documents `fno_in_channels` and that `gno_radius`,
+  `gno_coord_embed_dim` and `gno_pos_embed_type` are not used (the theory guide now names
+  `in_gno_radius` / `out_gno_radius`); `WNO` documents that an `int` padding is a number
+  of points and a `float` a fraction of the grid; the AirfRANS `surf` field is described
+  as the nodes within 1e-5 of the airfoil, not the wall nodes alone.
 - `T3Galerkin.element_gradient` returned the negative gradient on clockwise triangles, which
   includes every triangle of `build_grid_aligned_t3_mesh`, because it divided by the unsigned
   area. It now uses the signed determinant. The T3 energy and `t3_weak_residual` are unchanged.
