@@ -236,7 +236,8 @@ class FNO(BaseModel, name="FNO"):
         """Rebuild a checkpoint saved before 0.2.0 as the model that ran.
 
         * A per-dimension `domain_padding` (list or tuple) was never applied,
-          so it is replaced by `0.0`; a scalar was applied and is kept.
+          so it is replaced by `0.0`, with a warning if it is non-zero; a
+          scalar was applied and is kept.
         * A non-zero `channel_mlp_dropout` was accepted but never applied, and
           is now rejected; it is replaced by `0` so the checkpoint still loads.
 
@@ -245,7 +246,21 @@ class FNO(BaseModel, name="FNO"):
         if version not in (None, "0.1.0"):
             return init_kwargs
         upgraded = dict(init_kwargs)
-        if isinstance(upgraded.get("domain_padding"), list | tuple):
+        padding = upgraded.get("domain_padding")
+        if isinstance(padding, list | tuple):
+            if any(padding):
+                # Right for 1.0.0, which never applied it; a checkpoint saved by
+                # development code that applied it but still wrote 0.1.0 would
+                # change its outputs.
+                warnings.warn(
+                    f"Checkpoint saved with domain_padding={list(padding)}, which "
+                    "FNO 0.1.0 (scirex 1.0.0) never applied; loading it with "
+                    "domain_padding=0.0. If it was saved by unreleased code that "
+                    "applied the padding, pass domain_padding to FNO and load the "
+                    "parameters with load_checkpoint instead.",
+                    UserWarning,
+                    stacklevel=3,
+                )
             upgraded["domain_padding"] = 0.0
         if upgraded.get("channel_mlp_dropout"):
             warnings.warn(

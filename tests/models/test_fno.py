@@ -793,3 +793,27 @@ def test_fno_from_checkpoint_upgrades_positional_values_saved_before_0_2_0(
         loaded, restored = FNO.from_checkpoint(tmp_path, "fno", params)
     assert getattr(loaded, field) == expected
     assert jnp.array_equal(loaded.apply(restored, x), model.apply(params, x))
+
+
+@pytest.mark.parametrize("stored, warns", [([0.25, 0.25], True), ([0.0, 0.0], False)])
+def test_fno_from_checkpoint_warns_when_it_drops_per_dim_padding(
+    tmp_path: Any, stored: Any, warns: bool
+) -> None:
+    """Dropping a non-zero per-dimension padding is right for 1.0.0, but a
+    checkpoint saved by development code that applied it while still stamped
+    0.1.0 changes its outputs, so the drop is announced."""
+    kwargs: dict[str, Any] = dict(
+        in_channels=3,
+        out_channels=1,
+        n_modes=(MODES, MODES),
+        hidden_channels=WIDTH,
+        n_layers=N_LAYERS,
+    )
+    x = _input(2)
+    params = _saved_before_0_2_0(tmp_path, FNO(**kwargs), x, domain_padding=stored)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        FNO.from_checkpoint(tmp_path, "fno", params)
+    dropped = [w for w in caught if "domain_padding" in str(w.message)]
+    assert bool(dropped) == warns
+    assert all(issubclass(w.category, UserWarning) for w in dropped)

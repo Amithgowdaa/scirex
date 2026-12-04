@@ -42,7 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FNO` is now version 0.2.0, with a checkpoint upgrade like GINO's. A per-dimension
   `domain_padding` (list or tuple) is now applied, but up to 0.1.0 it never was, so a
   0.1.0 checkpoint that stores one is rebuilt with `domain_padding=0.0` and keeps its
-  outputs; a scalar `domain_padding` was applied and is kept.
+  outputs; a scalar `domain_padding` was applied and is kept. A non-zero per-dimension
+  padding is dropped with a `UserWarning`: a checkpoint saved by unreleased development
+  code that already applied it, but still wrote version 0.1.0, changes its outputs, and
+  should be loaded with `FNO(..., domain_padding=...).load_checkpoint(...)` instead.
 - `FNO` and `GINO` checkpoints saved before 0.2.0 with a non-zero `channel_mlp_dropout`
   (`fno_channel_mlp_dropout`) load again, with the rate set to 0 and a warning. The rate
   was never applied, and since it is now rejected such checkpoints failed to load.
