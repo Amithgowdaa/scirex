@@ -865,3 +865,51 @@ def test_SpectralConv_same_resolution_matches_1_0_0(
         rtol=tolerances.rtol(1e-5, dtype=out.dtype),
         atol=tolerances.atol(dtype=out.dtype),
     )
+
+
+def _band_limited_resize(y: np.ndarray, out_shape: tuple[int, ...]) -> np.ndarray:
+    """Exact Fourier interpolation of a real field with odd spatial sizes
+    (no Nyquist frequency) to `out_shape`, over the trailing axes."""
+    n_dim = len(out_shape)
+    axes = tuple(range(-n_dim, 0))
+    spec = np.fft.rfftn(y, axes=axes, norm="forward")
+    spec = np.fft.fftshift(spec, axes=axes[:-1])
+    out = np.zeros(
+        y.shape[:-n_dim] + out_shape[:-1] + (out_shape[-1] // 2 + 1,), complex
+    )
+    index: list[slice] = [slice(None)] * (y.ndim - n_dim)
+    for ax in axes[:-1]:
+        n_in, n_out = y.shape[ax], out_shape[ax]
+        start = n_out // 2 - n_in // 2
+        index.append(slice(start, start + n_in))
+    index.append(slice(0, spec.shape[-1]))
+    out[tuple(index)] = spec
+    out = np.fft.ifftshift(out, axes=axes[:-1])
+    return np.fft.irfftn(out, s=out_shape, axes=axes, norm="forward")
+
+
+@pytest.mark.parametrize(
+    ("n_modes", "in_shape", "out_shape"),
+    [
+        ((9,), (9,), (18,)),
+        ((20,), (9,), (18,)),
+        ((7,), (7,), (16,)),
+        ((9,), (9,), (19,)),
+        ((16, 16), (15, 15), (30, 30)),
+    ],
+)
+def test_SpectralConv_real_upsampling_to_even_size_is_band_limited(
+    n_modes: tuple[int, ...], in_shape: tuple[int, ...], out_shape: tuple[int, ...]
+) -> None:
+    """Upsampling real data from an odd grid gives the exact Fourier
+    interpolation of the same-resolution output. The last rfft column is then
+    an ordinary frequency of the even output grid, not its Nyquist frequency,
+    so its imaginary part must be kept (it was zeroed)."""
+    conv = SpectralConv(in_channels=2, out_channels=2, n_modes=n_modes)
+    x = jax.random.normal(jax.random.PRNGKey(1), (1, 2, *in_shape))
+    params = conv.init(jax.random.PRNGKey(0), x)
+    y = np.asarray(conv.apply(params, x), np.float64)
+    got = np.asarray(conv.apply(params, x, output_shape=out_shape))
+    np.testing.assert_allclose(
+        got, _band_limited_resize(y, out_shape), rtol=0, atol=1e-5 * np.abs(y).max()
+    )

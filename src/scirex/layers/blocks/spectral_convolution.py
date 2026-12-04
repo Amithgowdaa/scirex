@@ -599,8 +599,16 @@ class SpectralConv(BaseSpectralConv):
                     (out_fft[..., 0].real + 0j).astype(out_fft.dtype)
                 )
 
-                # Nyquist frequency must be real if the spatial size is even
-                if mode_sizes_out[-1] % 2 == 0:
+                # Nyquist frequency must be real if the spatial size is even.
+                # The last column holds the input's highest frequency,
+                # mode_sizes[-1] // 2. After upsampling an odd input that is an
+                # ordinary frequency of the output, and its imaginary part must
+                # be kept, so only make it real when it is a Nyquist frequency.
+                last_freq = out_fft.shape[-1] - 1
+                if mode_sizes_out[-1] % 2 == 0 and 2 * last_freq in (
+                    mode_sizes[-1],
+                    mode_sizes_out[-1],
+                ):
                     out_fft = out_fft.at[..., -1].set(
                         (out_fft[..., -1].real + 0j).astype(out_fft.dtype)
                     )
