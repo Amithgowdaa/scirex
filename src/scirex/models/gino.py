@@ -6,6 +6,7 @@
 
 """Geometry-Informed Neural Operator (GINO)."""
 
+import math
 import warnings
 from collections.abc import Callable
 from typing import Any
@@ -14,6 +15,7 @@ import flax.linen as nn
 import jax.numpy as jnp
 import numpy as np
 
+from .._internal.scaling import validate_scaling_factor
 from ..layers.blocks.fno_block import FNOBlocks
 from ..layers.blocks.gno_block import GNOBlock
 from ..layers.blocks.gno_weighting_functions import dispatch_weighting_fn
@@ -59,6 +61,17 @@ class GINO(BaseModel, name="gino"):
         Radius in input space for GNO neighbor search. Default: 0.033
     out_gno_radius : float, optional
         Radius in output space for GNO neighbor search. Default: 0.033
+    gno_radius, gno_coord_embed_dim, gno_pos_embed_type : optional
+        Not used: they are kept so that existing configs and checkpoints
+        load, but the model never reads them. Set the radii with
+        `in_gno_radius` / `out_gno_radius` and the positional embeddings with
+        `in_gno_pos_embed_type` / `out_gno_pos_embed_type`.
+    fno_in_channels : int, optional
+        Width of the input GNO's output with the default ``"linear"``
+        `in_gno_transform_type`. The kernel output of this width is multiplied
+        element-wise by the input features, so it must equal `in_channels`
+        (or `in_channels` must be 1). Default: 3. The nonlinear transforms
+        use `in_channels` instead.
     fno_split_complex_params : bool, optional
         Store the latent FNO's spectral weights as real/imaginary pairs rather
         than complex arrays. Default: False. Set this to train with Adam or
@@ -145,15 +158,27 @@ class GINO(BaseModel, name="gino"):
     def _upgrade_init_kwargs(
         cls, init_kwargs: dict[str, Any], version: str | None
     ) -> dict[str, Any]:
-        """Load a checkpoint saved before 0.2.0 without padding.
+        """Load a checkpoint saved before 0.2.0 as the model that ran.
 
         Such a checkpoint stores the old default `fno_domain_padding=0.125`
         (or any other value) although the model that produced its weights ran
         without padding; it is rebuilt with `fno_domain_padding=0.0` so it
-        keeps its outputs.
+        keeps its outputs. A non-zero `fno_channel_mlp_dropout` was accepted
+        but never applied, and is now rejected; it is replaced by `0` so the
+        checkpoint still loads.
         """
-        if version in (None, "0.1.0") and "fno_domain_padding" in init_kwargs:
-            init_kwargs = {**init_kwargs, "fno_domain_padding": 0.0}
+        if version in (None, "0.1.0"):
+            if "fno_domain_padding" in init_kwargs:
+                init_kwargs = {**init_kwargs, "fno_domain_padding": 0.0}
+            if init_kwargs.get("fno_channel_mlp_dropout"):
+                warnings.warn(
+                    "Checkpoint saved with fno_channel_mlp_dropout="
+                    f"{init_kwargs['fno_channel_mlp_dropout']}, which was never "
+                    "applied; loading it with fno_channel_mlp_dropout=0.",
+                    UserWarning,
+                    stacklevel=3,
+                )
+                init_kwargs = {**init_kwargs, "fno_channel_mlp_dropout": 0}
         return init_kwargs
 
     def setup(self) -> None:
@@ -257,15 +282,27 @@ class GINO(BaseModel, name="gino"):
         )
 
         ### Domain padding of the latent grid around the FNO blocks
+        # Per-layer scaling factors of the latent grid, None without scaling.
+        self._layer_scaling = validate_scaling_factor(
+            self.fno_resolution_scaling_factor, self.gno_coord_dim, self.fno_n_layers
+        )
         self._domain_padding_module: DomainPadding | None
         _dp = self.fno_domain_padding
         if _dp is not None and (
             (isinstance(_dp, list | tuple) and sum(_dp) > 0)
             or (isinstance(_dp, float | int) and _dp > 0)
         ):
+            # unpad() runs after all the FNO blocks, so it needs the total
+            # scaling of the blocks per dimension, not the per-layer factor.
+            _total_rsf: list[float] | None = None
+            if self._layer_scaling is not None:
+                _total_rsf = [
+                    math.prod(layer[d] for layer in self._layer_scaling)
+                    for d in range(self.gno_coord_dim)
+                ]
             self._domain_padding_module = DomainPadding(
                 domain_padding=_dp,
-                resolution_scaling_factor=self.fno_resolution_scaling_factor,
+                resolution_scaling_factor=_total_rsf,
             )
         else:
             self._domain_padding_module = None
@@ -376,14 +413,20 @@ class GINO(BaseModel, name="gino"):
         # Apply FNO blocks
         in_p = self.lifting(in_p)
 
+        unpad_shape: list[int] | None = None
         if self._domain_padding_module is not None:
+            # Spatial shape the blocks give the unpadded grid, rounded per
+            # layer as the blocks do, so unpad() returns exactly that shape.
+            unpad_shape = list(in_p.shape[2:])
+            for layer in self._layer_scaling or []:
+                unpad_shape = [round(n * f) for n, f in zip(unpad_shape, layer)]
             in_p = self._domain_padding_module.pad(in_p)
 
         for idx in range(self.fno_blocks.n_layers):
             in_p = self.fno_blocks(in_p, idx, ada_in_embeddings=ada_in_embeddings)
 
         if self._domain_padding_module is not None:
-            in_p = self._domain_padding_module.unpad(in_p)
+            in_p = self._domain_padding_module.unpad(in_p, output_shape=unpad_shape)
 
         return in_p
 

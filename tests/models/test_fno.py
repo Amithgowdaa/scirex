@@ -624,3 +624,126 @@ def test_fno_domain_padding_with_resolution_scaling(
     ((unpad_in, unpad_out),) = unpad_io
     window = slice(crop_start, crop_start + out_size)
     assert bool(jnp.array_equal(unpad_out, unpad_in[..., window, window]))
+
+
+@pytest.mark.parametrize("output_shape", [(24, 24), (8, 8), [None, (8, 8)]])
+def test_fno_output_shape_with_domain_padding_raises(output_shape: Any) -> None:
+    """An explicit output_shape applies to the padded domain, so the final
+    unpad could not return it (it returned 16 x 16 for (24, 24) and 5 x 5 for
+    (8, 8)); the combination raises instead of returning a wrong shape."""
+    model = FNO(
+        in_channels=1,
+        out_channels=1,
+        n_modes=(4, 4),
+        hidden_channels=8,
+        n_layers=2,
+        domain_padding=0.25,
+    )
+    x = jnp.ones((1, 1, 16, 16))
+    params = model.init(jax.random.PRNGKey(0), x)
+    with pytest.raises(ValueError, match="output_shape together with domain_padding"):
+        model.apply(params, x, output_shape=output_shape)
+
+
+def test_fno_output_shape_without_domain_padding_is_kept() -> None:
+    """Without domain padding an explicit output_shape is still honoured."""
+    model = FNO(
+        in_channels=1, out_channels=1, n_modes=(4, 4), hidden_channels=8, n_layers=2
+    )
+    x = jnp.ones((1, 1, 16, 16))
+    params = model.init(jax.random.PRNGKey(0), x)
+    assert model.apply(params, x, output_shape=(24, 24)).shape == (1, 1, 24, 24)
+
+
+def _saved_before_0_2_0(tmp_path: Any, model: FNO, x: jax.Array, **stored: Any):
+    """Save `model`, then rewrite its metadata as FNO 0.1.0 with `stored`."""
+    from scirex._internal.serialization import load_msgpack, save_msgpack
+
+    params = model.init(jax.random.PRNGKey(0), x)
+    model.save_checkpoint(tmp_path, "fno", params)
+    meta_path = tmp_path / "fno_metadata.msgpack"
+    meta = load_msgpack(meta_path)
+    meta.update(_version="0.1.0", **stored)
+    save_msgpack(meta, meta_path)
+    return params
+
+
+@pytest.mark.parametrize("stored", [[0.25, 0.25], (0.25, 0.25)])
+def test_fno_from_checkpoint_drops_per_dim_padding_saved_before_0_2_0(
+    tmp_path: Any, stored: Any
+) -> None:
+    """Before 0.2.0 a per-dimension domain_padding was never applied, so a
+    checkpoint that stores one is rebuilt unpadded and keeps its outputs."""
+    kwargs: dict[str, Any] = dict(
+        in_channels=3,
+        out_channels=1,
+        n_modes=(MODES, MODES),
+        hidden_channels=WIDTH,
+        n_layers=N_LAYERS,
+    )
+    x = _input(2)
+    model = FNO(domain_padding=None, **kwargs)
+    params = _saved_before_0_2_0(tmp_path, model, x, domain_padding=stored)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        loaded, restored = FNO.from_checkpoint(tmp_path, "fno", params)
+    assert loaded.domain_padding == 0.0
+    assert jnp.array_equal(loaded.apply(restored, x), model.apply(params, x))
+
+
+def test_fno_from_checkpoint_keeps_scalar_padding_saved_before_0_2_0(
+    tmp_path: Any,
+) -> None:
+    """A scalar domain_padding was applied before 0.2.0 and is kept."""
+    kwargs: dict[str, Any] = dict(
+        in_channels=3,
+        out_channels=1,
+        n_modes=(MODES, MODES),
+        hidden_channels=WIDTH,
+        n_layers=N_LAYERS,
+        domain_padding=0.25,
+    )
+    x = _input(2)
+    model = FNO(**kwargs)
+    params = _saved_before_0_2_0(tmp_path, model, x)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        loaded, restored = FNO.from_checkpoint(tmp_path, "fno", params)
+    assert loaded.domain_padding == 0.25
+    assert jnp.array_equal(loaded.apply(restored, x), model.apply(params, x))
+
+
+def test_fno_from_checkpoint_drops_dropout_saved_before_0_2_0(tmp_path: Any) -> None:
+    """A non-zero channel_mlp_dropout was never applied before 0.2.0 and is
+    now rejected; such a checkpoint loads with 0 and a warning."""
+    kwargs: dict[str, Any] = dict(
+        in_channels=3,
+        out_channels=1,
+        n_modes=(MODES, MODES),
+        hidden_channels=WIDTH,
+        n_layers=N_LAYERS,
+    )
+    x = _input(2)
+    model = FNO(**kwargs)
+    params = _saved_before_0_2_0(tmp_path, model, x, channel_mlp_dropout=0.1)
+    with pytest.warns(UserWarning, match="channel_mlp_dropout=0.1"):
+        loaded, restored = FNO.from_checkpoint(tmp_path, "fno", params)
+    assert loaded.channel_mlp_dropout == 0
+    assert jnp.array_equal(loaded.apply(restored, x), model.apply(params, x))
+
+
+def test_fno_nested_per_layer_resolution_scaling_factor() -> None:
+    """Per-layer, per-dimension factors: Flax stores the inner lists as
+    tuples, which made validate_scaling_factor return None and FNO crash."""
+    model = FNO(
+        in_channels=1,
+        out_channels=1,
+        n_modes=(4, 4),
+        hidden_channels=8,
+        n_layers=2,
+        resolution_scaling_factor=[[2, 1], [0.5, 1.5]],
+    )
+    x = jnp.ones((1, 1, 9, 13))
+    params = model.init(jax.random.PRNGKey(0), x)
+    # 9 -> 18 -> 9 and 13 -> 13 -> 20 (round(19.5) = 20)
+    assert model.apply(params, x).shape == (1, 1, 9, 20)

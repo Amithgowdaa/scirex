@@ -224,6 +224,40 @@ class FNO(BaseModel, name="FNO"):
     conv_module: Any = SpectralConv
     enforce_hermitian_symmetry: bool = True
 
+    # 0.2.0: a list or tuple `domain_padding` (one value per dimension) is
+    # applied. Up to 0.1.0 Flax stored it as a tuple, which the list-only check
+    # missed, so the model ran unpadded.
+    _version = "0.2.0"
+
+    @classmethod
+    def _upgrade_init_kwargs(
+        cls, init_kwargs: dict[str, Any], version: str | None
+    ) -> dict[str, Any]:
+        """Rebuild a checkpoint saved before 0.2.0 as the model that ran.
+
+        * A per-dimension `domain_padding` (list or tuple) was never applied,
+          so it is replaced by `0.0`; a scalar was applied and is kept.
+        * A non-zero `channel_mlp_dropout` was accepted but never applied, and
+          is now rejected; it is replaced by `0` so the checkpoint still loads.
+
+        Both keep the outputs the checkpoint's weights were trained with.
+        """
+        if version not in (None, "0.1.0"):
+            return init_kwargs
+        upgraded = dict(init_kwargs)
+        if isinstance(upgraded.get("domain_padding"), list | tuple):
+            upgraded["domain_padding"] = 0.0
+        if upgraded.get("channel_mlp_dropout"):
+            warnings.warn(
+                f"Checkpoint saved with channel_mlp_dropout="
+                f"{upgraded['channel_mlp_dropout']}, which was never applied; "
+                "loading it with channel_mlp_dropout=0.",
+                UserWarning,
+                stacklevel=3,
+            )
+            upgraded["channel_mlp_dropout"] = 0
+        return upgraded
+
     def setup(self) -> None:
         """Build the FNO submodules (optional positional embedding, lifting block,
         stack of FNO blocks, and projection block) from the configured fields.
@@ -403,9 +437,9 @@ class FNO(BaseModel, name="FNO"):
 
             * If tuple list, specifies the exact output-shape of each FNO Block
 
-            Not supported together with ``domain_padding``: the shapes then
-            apply to the padded domain, and the final unpad does not recover
-            the requested shape.
+            Not supported together with ``domain_padding``: the shapes would
+            apply to the padded domain, and the final unpad could not recover
+            the requested shape, so the combination raises ``ValueError``.
         """
         if kwargs:
             warnings.warn(
@@ -428,12 +462,19 @@ class FNO(BaseModel, name="FNO"):
 
         unpad_shape: list[int] | None = None
         if self._domain_padding_module is not None:
-            if all(s is None for s in output_shape):
-                # Spatial shape the blocks give the unpadded input, rounded per
-                # layer as the blocks do, so unpad() returns exactly that shape.
-                unpad_shape = list(x.shape[2:])
-                for layer in self._layer_scaling or []:
-                    unpad_shape = [round(n * f) for n, f in zip(unpad_shape, layer)]
+            if any(s is not None for s in output_shape):
+                raise ValueError(
+                    "FNO does not support output_shape together with "
+                    f"domain_padding={self.domain_padding!r}: the shapes would "
+                    "apply to the padded domain and the output could not be "
+                    "unpadded to them. Use resolution_scaling_factor, or "
+                    "domain_padding=None."
+                )
+            # Spatial shape the blocks give the unpadded input, rounded per
+            # layer as the blocks do, so unpad() returns exactly that shape.
+            unpad_shape = list(x.shape[2:])
+            for layer in self._layer_scaling or []:
+                unpad_shape = [round(n * f) for n, f in zip(unpad_shape, layer)]
             x = self._domain_padding_module.pad(x)
 
         for layer_idx in range(self.n_layers):

@@ -63,3 +63,13 @@ def test_validate_scaling_factor_invalid_returns_none() -> None:
     """An unsupported type falls through and returns None (line 212)."""
     # deliberately-wrong type, to exercise the unsupported-input fallback
     assert validate_scaling_factor("bad_input", n_dim=2) is None  # type: ignore[call-overload]
+
+
+def test_validate_scaling_factor_list_of_tuples() -> None:
+    """Flax stores the inner lists of a nested list field as tuples; they are
+    per-layer factors like inner lists, not an invalid input."""
+    expected = [[2.0, 1.0], [0.5, 1.5]]
+    assert validate_scaling_factor([(2, 1), (0.5, 1.5)], n_dim=2) == expected
+    assert validate_scaling_factor(((2, 1), (0.5, 1.5)), n_dim=2, n_layers=2) == (
+        expected
+    )

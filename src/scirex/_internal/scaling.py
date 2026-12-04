@@ -79,19 +79,17 @@ def validate_scaling_factor(
         flat_factor = cast(list[Number], scaling_factor)
         return [[float(s)] * n_dim for s in flat_factor]
 
+    # Per-layer factors, one list per layer. Flax stores the inner lists of a
+    # nested list field as tuples too, so accept both.
     if (
         isinstance(scaling_factor, list)
         and len(scaling_factor) > 0
-        and all(isinstance(s, list) for s in scaling_factor)
+        and all(isinstance(s, list | tuple) for s in scaling_factor)
     ):
         nested_factor = cast(list[list[Number]], scaling_factor)
-        s_sub_pass = True
-        for s in nested_factor:
-            if all([isinstance(s_sub, int | float) for s_sub in s]):
-                pass
-            else:
-                s_sub_pass = False
-            if s_sub_pass:
-                return [[float(s_sub) for s_sub in s] for s in nested_factor]
+        if all(
+            all(isinstance(s_sub, int | float) for s_sub in s) for s in nested_factor
+        ):
+            return [[float(s_sub) for s_sub in s] for s in nested_factor]
 
     return None

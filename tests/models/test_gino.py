@@ -935,3 +935,56 @@ def test_gino_from_checkpoint_drops_padding_saved_before_0_2_0(
         warnings.simplefilter("ignore")
         loaded, restored = GINO.from_checkpoint(tmp_path, "gino", params)
     assert loaded.fno_domain_padding == expected
+
+
+@pytest.mark.parametrize("n", [8, 9])
+@pytest.mark.parametrize("scaling", [2, (2, 1), [[2, 1], [1, 0.5]]])
+def test_gino_fno_domain_padding_with_resolution_scaling(n: int, scaling: Any) -> None:
+    """The padded latent embedding has the shape of the unpadded one when the
+    FNO blocks rescale the grid: unpad() uses the total scaling of all the
+    blocks (per dimension), not the per-layer factor."""
+    in_p = jax.random.normal(jax.random.PRNGKey(5), (1, n, n, 3))
+    shapes = []
+    for padding in (0.0, 0.0625):
+        model = GINO(
+            in_channels=1,
+            out_channels=1,
+            in_gno_radius=0.3,
+            out_gno_radius=0.3,
+            gno_coord_dim=2,
+            in_gno_channel_mlp_hidden_layers=(16, 16),
+            out_gno_channel_mlp_hidden_layers=(16, 16),
+            fno_n_modes=(4, 4),
+            fno_hidden_channels=8,
+            fno_n_layers=2,
+            fno_domain_padding=padding,
+            fno_resolution_scaling_factor=scaling,
+            gno_use_open3d=False,
+        )
+        params = model.init(jax.random.PRNGKey(0), in_p, method=model.latent_embedding)
+        shapes.append(model.apply(params, in_p, method=model.latent_embedding).shape)
+    assert shapes[1] == shapes[0]
+
+
+def test_gino_from_checkpoint_drops_dropout_saved_before_0_2_0(
+    tmp_path: Path,
+) -> None:
+    """A checkpoint saved before 0.2.0 may store a non-zero
+    fno_channel_mlp_dropout, which was never applied and is now rejected; it
+    loads with 0 and a warning instead of failing."""
+    from scirex._internal.serialization import load_msgpack, save_msgpack
+
+    model, inputs = _padding_model(0.0)
+    params = model.init(jax.random.PRNGKey(0), **inputs)
+    model.save_checkpoint(tmp_path, "gino", params)
+    meta_path = tmp_path / "gino_metadata.msgpack"
+    meta = load_msgpack(meta_path)
+    meta.update(_version="0.1.0", fno_channel_mlp_dropout=0.1)
+    save_msgpack(meta, meta_path)
+
+    with pytest.warns(UserWarning, match="fno_channel_mlp_dropout=0.1"):
+        loaded, restored = GINO.from_checkpoint(tmp_path, "gino", params)
+    assert loaded.fno_channel_mlp_dropout == 0
+    np.testing.assert_array_equal(
+        loaded.apply(restored, **inputs), model.apply(params, **inputs)
+    )
