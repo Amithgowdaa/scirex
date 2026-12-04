@@ -199,3 +199,21 @@ def test_checkpoint_refuses_a_different_split(raw: dict, tmp_path: Path) -> None
     train_one(run, raw, run_dir, SMALL, tmp_path / "cache")
     with pytest.raises(ValueError, match="normalisation"):
         infer.load_run(run_dir, raw, dict(SMALL, ntrain=3, ntest=3), tmp_path / "cache")
+
+
+def test_comparison_plot_does_not_warn(tmp_path: Path) -> None:
+    """The colorbars are not grid-spec axes, so a bare tight_layout() warned
+    that the figure "includes Axes that are not compatible with tight_layout"
+    on every sample."""
+    import warnings
+
+    from scripts.benchmarks.chip_cooling._plots import plot_one
+
+    rng = np.random.default_rng(0)
+    z, y = rng.uniform(0, 10, 50), rng.uniform(0, 5, 50)
+    truth = 300 + rng.uniform(0, 20, 50)
+    names = ["p0", "p1", "p2", "p3", "p4", "p5"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        plot_one(z, y, truth + 0.1, truth, 0, 1.0, np.ones(6), names, tmp_path)
+    assert (tmp_path / "comparison_sample_0000.png").is_file()

@@ -13,6 +13,8 @@ All field plots use ``ax.scatter``, so the same function draws the mesh
 nodes (GINO, Transolver) and the in-domain grid cells (FNO, WNO).
 """
 
+import warnings
+
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import LogLocator
@@ -133,7 +135,14 @@ def plot_one(
 
     prefix = f"{title_prefix} - " if title_prefix else ""
     fig.suptitle(f"{prefix}Prediction vs CFD - Test Sample {idx}", fontsize=FS, y=0.995)
-    plt.tight_layout()
+    # The colorbar axes are not grid-spec subplots, so tight_layout() warns that
+    # it cannot lay them out; it still lays out the panels, which is all it is
+    # used for here. Silencing the warning keeps the published figures as they are.
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message=".*not compatible with tight_layout", category=UserWarning
+        )
+        plt.tight_layout()
 
     out = out_dir / f"comparison_sample_{idx:04d}.png"
     plt.savefig(out, dpi=300, bbox_inches="tight")
