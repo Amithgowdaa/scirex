@@ -64,7 +64,9 @@ Per-sample feature layout::
                        u_inf_x, u_inf_y]
     y   : (N_i, 4) = [Ux, Uy, p, nut]
     pos : (N_i, 2)
-    surf: (N_i,) bool -- True for airfoil-wall mesh nodes
+    surf: (N_i,) bool -- True within 1e-5 of an airfoil surface point: the
+          wall nodes and the first off-wall layers (see above). For the wall
+          nodes alone use `y[:, 0] == 0`.
 
 `N_i` (point count) varies slightly case to case (~180k typical), so
 samples are returned as a plain Python list of per-sample dicts, NOT stacked

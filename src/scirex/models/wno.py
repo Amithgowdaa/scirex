@@ -101,7 +101,11 @@ class WNO(BaseModel, name="WNO"):
     grid_boundaries : Tuple[Tuple[float, float], ...], optional
         Per-dimension (start, end) for the coordinate grid. Default: ((0,1),)*ndim
     padding : int, float, or List, optional
-        Spatial padding added before WNO blocks and removed after. Default: 0.0
+        Spatial padding added before WNO blocks and removed after. Default: 0.0.
+        The type sets the unit: an ``int`` is a number of grid points and a
+        ``float`` a fraction of the grid size, so on a 64-point axis ``8``
+        pads 8 points, ``0.125`` also pads 8 points, and ``8.0`` pads 512.
+        With ``padding_side="symmetric"`` the amount is added on each side.
     padding_side : str, optional
         Where to apply padding: "end" or "symmetric". Default: "end"
     compute_dtype : jnp.dtype, optional
