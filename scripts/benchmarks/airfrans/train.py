@@ -113,7 +113,7 @@ def make_optimizer() -> optax.GradientTransformation:
     """Adam with the learning rate and beta1 injected at every step. Adam in
     the complex-aware form would only matter for complex weights; the runs
     here have none."""
-    return optax.inject_hyperparams(optax.adam)(
+    return optax.inject_hyperparams(optax.adam, hyperparam_dtype=jnp.float32)(
         learning_rate=1e-3, b1=0.95, b2=0.999, eps=1e-8
     )
 

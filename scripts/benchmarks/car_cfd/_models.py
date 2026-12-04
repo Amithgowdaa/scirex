@@ -102,7 +102,7 @@ class CarCFDModelWrapper:
                 return adam
             return optax.chain(optax.clip_by_global_norm(grad_clip), adam)
 
-        self.tx = optax.inject_hyperparams(make_tx)(
+        self.tx = optax.inject_hyperparams(make_tx, hyperparam_dtype=jnp.float32)(
             learning_rate=learning_rate, weight_decay=weight_decay
         )
         self._jit_fn = None

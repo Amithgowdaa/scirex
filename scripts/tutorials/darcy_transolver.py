@@ -276,7 +276,7 @@ def make_optimizer(recipe: dict, total_steps: int):
     schedule = optax.cosine_onecycle_schedule(
         transition_steps=total_steps, peak_value=recipe["learning_rate"]
     )
-    adam = optax.inject_hyperparams(optax.adamw)(
+    adam = optax.inject_hyperparams(optax.adamw, hyperparam_dtype=jnp.float32)(
         learning_rate=schedule,
         weight_decay=recipe["weight_decay"],
         eps=recipe["adam_eps"],

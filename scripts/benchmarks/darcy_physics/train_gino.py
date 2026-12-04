@@ -365,7 +365,7 @@ def main() -> None:
     )
     tx = optax.chain(
         optax.clip_by_global_norm(args.grad_clip),
-        optax.inject_hyperparams(adamw_cx)(
+        optax.inject_hyperparams(adamw_cx, hyperparam_dtype=jnp.float32)(
             learning_rate=schedule, weight_decay=args.weight_decay, eps=1e-8
         ),
     )

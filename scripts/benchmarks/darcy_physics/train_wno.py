@@ -364,7 +364,7 @@ def main() -> None:
         decay_rate=args.lr_decay_rate,
         staircase=True,
     )
-    tx = optax.inject_hyperparams(optax.adamw)(
+    tx = optax.inject_hyperparams(optax.adamw, hyperparam_dtype=jnp.float32)(
         learning_rate=schedule, weight_decay=args.weight_decay, eps=1e-8
     )
     opt_state = tx.init(model_params)

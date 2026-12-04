@@ -247,7 +247,7 @@ def make_optimizer(recipe: dict, steps_per_epoch: int):
         decay_rate=recipe["decay_rate"],
         staircase=True,
     )
-    return optax.inject_hyperparams(optax.adamw)(
+    return optax.inject_hyperparams(optax.adamw, hyperparam_dtype=jnp.float32)(
         learning_rate=schedule,
         weight_decay=recipe["weight_decay"],
         eps=recipe["adam_eps"],

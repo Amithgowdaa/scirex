@@ -335,7 +335,9 @@ def make_loss(model, normalizer, mc_weight: float):
 
 def train(model, params, data, epochs, seed, protocol=PROTOCOL):
     """Train; return the best-validation parameters and the history."""
-    tx = optax.inject_hyperparams(optax.adam)(learning_rate=protocol["learning_rate"])
+    tx = optax.inject_hyperparams(optax.adam, hyperparam_dtype=jnp.float32)(
+        learning_rate=protocol["learning_rate"]
+    )
     opt_state = tx.init(params)
     loss_fn = make_loss(model, data["normalizer"], protocol["mc_weight"])
 

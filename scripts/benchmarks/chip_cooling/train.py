@@ -155,7 +155,7 @@ def train_fno(spec, model, run, prepared, data, epochs, seed):
     opt = run.opt
     np.random.seed(seed)  # noqa: NPY002
     params = spec.init(model, run.arch, prepared, seed)
-    tx = optax.inject_hyperparams(adamw_cx)(
+    tx = optax.inject_hyperparams(adamw_cx, hyperparam_dtype=jnp.float32)(
         learning_rate=opt["lr"], weight_decay=opt["weight_decay"]
     )
     opt_state = tx.init(params)
@@ -272,7 +272,7 @@ def train_gino(spec, model, run, prepared, data, epochs, seed):
     opt = run.opt
     np.random.seed(seed)  # noqa: NPY002
     params = spec.init(model, run.arch, prepared, seed)
-    tx = optax.inject_hyperparams(adamw_cx)(
+    tx = optax.inject_hyperparams(adamw_cx, hyperparam_dtype=jnp.float32)(
         learning_rate=opt["lr"], weight_decay=opt["weight_decay"]
     )
     opt_state = tx.init(params)

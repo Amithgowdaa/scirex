@@ -30,6 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The optimisers of the AirfRANS, Car-CFD, Cavity, Chip-cooling, Darcy and
+  Darcy-physics benchmarks and of six tutorials now pass
+  `hyperparam_dtype=jnp.float32` to `optax.inject_hyperparams`, as the other benchmarks
+  and tutorials already did. Without it, `inject_hyperparams` gives the constant
+  hyperparameters (`b1`, `b2`, `eps`, `weight_decay`) the highest dtype of the
+  parameters, complex64 for a model with complex weights. A real weight then got a
+  complex update, and JAX warned when casting it back ("Casting from complex to real
+  dtypes will soon raise a ValueError"). Models without complex weights (Transolver,
+  WNO) train bit-identically. FNO and GINO training differs at the level of float32
+  rounding (relative 1e-7 per step), so a model retrained with these scripts is not
+  bit-identical to one trained with 1.0.0. Released checkpoints are unaffected.
 - `scirex.data.datasets.chipcooling.build_grid_cache` stores a fingerprint of the mesh
   coordinates and fields in the cache and rebuilds it when they differ. The cache name
   only records the sample count and grid size, so a cache built from one dataset was

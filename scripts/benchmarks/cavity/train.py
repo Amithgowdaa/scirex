@@ -113,7 +113,9 @@ def train_one(
     )
     print(f"[{tag}] {run.model} {run.arch}  params={count_params(params):,}")
 
-    tx = optax.inject_hyperparams(optax.adam)(learning_rate=p["lr"])
+    tx = optax.inject_hyperparams(optax.adam, hyperparam_dtype=jnp.float32)(
+        learning_rate=p["lr"]
+    )
     opt_state = tx.init(params)
     loss_fn = make_loss(model, data["normalizer"], p["mc_weight"])
 

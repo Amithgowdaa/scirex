@@ -168,9 +168,9 @@ def make_optimizer(opt: dict, steps_per_epoch: int) -> optax.GradientTransformat
     schedule = optax.cosine_onecycle_schedule(
         transition_steps=steps_per_epoch * opt["epochs"], peak_value=opt["lr"]
     )
-    tx = optax.inject_hyperparams(OPTIMIZERS[opt["optimizer"]])(
-        learning_rate=schedule, weight_decay=opt["weight_decay"], eps=1e-8
-    )
+    tx = optax.inject_hyperparams(
+        OPTIMIZERS[opt["optimizer"]], hyperparam_dtype=jnp.float32
+    )(learning_rate=schedule, weight_decay=opt["weight_decay"], eps=1e-8)
     if opt["grad_clip"] is not None:
         tx = optax.chain(optax.clip_by_global_norm(opt["grad_clip"]), tx)
     return tx
