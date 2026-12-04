@@ -46,6 +46,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FNO` and `GINO` checkpoints saved before 0.2.0 with a non-zero `channel_mlp_dropout`
   (`fno_channel_mlp_dropout`) load again, with the rate set to 0 and a warning. The rate
   was never applied, and since it is now rejected such checkpoints failed to load.
+- The checkpoint upgrades of `FNO` and `GINO` 0.2.0 also apply to values given
+  positionally. A 1.0.0 checkpoint stores positional arguments as a list next to the
+  signature default of each parameter, and the upgrade read only the default, so
+  `FNO(3, 1, 32, (12, 12), 4, ..., [0.25, 0.25])` was rebuilt with the per-dimension
+  padding applied (different outputs) and a positional non-zero `channel_mlp_dropout`
+  still failed to load. `from_checkpoint` now names the positional values before the
+  upgrade runs.
 - `GINO` with `fno_domain_padding` and `fno_resolution_scaling_factor` unpads the latent
   grid with the total scaling of all the FNO blocks per dimension, as `FNO` does. It
   used the per-layer factor, so the latent grid came back at a wrong size (28 x 28

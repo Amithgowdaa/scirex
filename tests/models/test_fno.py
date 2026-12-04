@@ -747,3 +747,49 @@ def test_fno_nested_per_layer_resolution_scaling_factor() -> None:
     params = model.init(jax.random.PRNGKey(0), x)
     # 9 -> 18 -> 9 and 13 -> 13 -> 20 (round(19.5) = 20)
     assert model.apply(params, x).shape == (1, 1, 9, 20)
+
+
+@pytest.mark.parametrize(
+    "field, stored, expected",
+    [("domain_padding", [0.25, 0.25], 0.0), ("channel_mlp_dropout", 0.1, 0)],
+)
+def test_fno_from_checkpoint_upgrades_positional_values_saved_before_0_2_0(
+    tmp_path: Any, field: str, stored: Any, expected: Any
+) -> None:
+    """Up to 1.0.0 positional constructor arguments were stored as `args`,
+    with the signature default next to them under the parameter's name. The
+    0.2.0 upgrade must see the positional value, not the default."""
+    import inspect
+
+    from scirex._internal.serialization import load_msgpack, save_msgpack
+
+    kwargs: dict[str, Any] = dict(
+        in_channels=3,
+        out_channels=1,
+        n_modes=(MODES, MODES),
+        hidden_channels=WIDTH,
+        n_layers=N_LAYERS,
+    )
+    x = _input(2)
+    model = FNO(**kwargs)
+    params = model.init(jax.random.PRNGKey(0), x)
+    model.save_checkpoint(tmp_path, "fno", params)
+    meta_path = tmp_path / "fno_metadata.msgpack"
+    meta = load_msgpack(meta_path)
+    # Rewrite the metadata as 1.0.0 stored FNO(3, 1, WIDTH, ..., <field>).
+    sig = inspect.signature(FNO).parameters
+    names = list(sig)[: list(sig).index(field) + 1]
+    args = [stored if name == field else meta[name] for name in names]
+    for name in names:
+        if sig[name].default is inspect.Parameter.empty:
+            meta.pop(name)
+        else:
+            meta[name] = meta[name] if name != field else sig[name].default
+    meta.update(_version="0.1.0", args=args)
+    save_msgpack(meta, meta_path)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        loaded, restored = FNO.from_checkpoint(tmp_path, "fno", params)
+    assert getattr(loaded, field) == expected
+    assert jnp.array_equal(loaded.apply(restored, x), model.apply(params, x))

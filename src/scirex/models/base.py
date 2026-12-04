@@ -392,23 +392,29 @@ class BaseModel(nn.Module):
             )
 
         init_kwargs.pop("_name", None)
-        init_kwargs = cls._upgrade_init_kwargs(init_kwargs, version)
-
-        if "args" in init_kwargs:
-            init_args = init_kwargs.pop("args")
-        else:
-            init_args = []
+        init_args = list(init_kwargs.pop("args", None) or [])
 
         # Checkpoints written before positional arguments were stored by name
         # also hold the signature default of each defaulted parameter given
         # positionally (`WNO(1, 1, 8, 2, 2, (16, 16), "haar")` stored
         # `wavelet="db4"` next to `args`). The default filler was the only way
         # such a pair could arise, so the positional value is the given one.
+        # It is moved under its name before the upgrade, so that
+        # `_upgrade_init_kwargs` sees the value the model was built with.
         if init_args:
             sig = inspect.signature(cls)
-            for key in _bind_positional(sig, cls.__name__, init_args):
-                init_kwargs.pop(key, None)
+            bound = _bind_positional(sig, cls.__name__, init_args)
+            if all(
+                sig.parameters[key].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+                for key in bound
+            ):
+                init_kwargs.update(bound)
+                init_args = []
+            else:
+                for key in bound:
+                    init_kwargs.pop(key, None)
 
+        init_kwargs = cls._upgrade_init_kwargs(init_kwargs, version)
         instance = cls(*init_args, **init_kwargs)
         params = instance.load_checkpoint(save_folder, save_name, params_target)
         return instance, params
