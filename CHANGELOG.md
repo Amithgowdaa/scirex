@@ -61,6 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `validate_scaling_factor` accepts per-layer factors whose inner lists Flax stored as
   tuples. It returned None for them, so `FNO(resolution_scaling_factor=[[2, 1], [0.5,
   1.5]])` failed with `'NoneType' object is not subscriptable`.
+- `validate_scaling_factor` (used by `FNO`, `FNOBlocks`, `GINO`, `SpectralConv` and
+  `DomainPadding`) now raises a `ValueError` naming the problem for a per-layer factor
+  whose length differs from `n_layers` (`FNO(n_layers=3, resolution_scaling_factor=[2,
+  1])`), a nested entry without one factor per dimension, or a nested entry that is not
+  numeric. These passed validation and failed later with an `IndexError`, or returned
+  None. NumPy scalars such as `np.int64(2)` are now accepted as factors.
 - `SpectralConv` on real data upsampled from an odd grid to an even one keeps the
   imaginary part of the input's highest frequency. It was zeroed as if it were the
   output's Nyquist frequency, so the output was not the band-limited interpolation of

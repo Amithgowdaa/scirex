@@ -6,6 +6,9 @@
 
 """Unit tests for ``validate_scaling_factor``."""
 
+from typing import Any
+
+import numpy as np
 import pytest
 
 from scirex._internal.scaling import validate_scaling_factor
@@ -73,3 +76,35 @@ def test_validate_scaling_factor_list_of_tuples() -> None:
     assert validate_scaling_factor(((2, 1), (0.5, 1.5)), n_dim=2, n_layers=2) == (
         expected
     )
+
+
+@pytest.mark.parametrize(
+    "factor, n_layers, match",
+    [
+        ([[2, 1, 1], [1, 1]], None, "layer 0 has 3 entries"),
+        ([[2, 1], [1]], 2, "layer 1 has 1 entries"),
+        ([[2, 1], [1, 1]], 3, "2 layers but n_layers=3"),
+        ([2, 1], 3, "2 layers but n_layers=3"),
+        ([[2, 1], [1, "x"]], None, "numbers"),
+    ],
+)
+def test_validate_scaling_factor_rejects_malformed_per_layer_factors(
+    factor: Any, n_layers: int | None, match: str
+) -> None:
+    """Per-layer factors must give one entry per dimension, and one list per
+    layer when n_layers is known; before, they passed through and failed
+    later with an IndexError or returned None."""
+    with pytest.raises(ValueError, match=match):
+        validate_scaling_factor(factor, n_dim=2, n_layers=n_layers)
+
+
+def test_validate_scaling_factor_accepts_numpy_numbers() -> None:
+    """NumPy scalars (e.g. read from a config array) are numbers too."""
+    assert validate_scaling_factor(np.int64(2), n_dim=2) == [2.0, 2.0]
+    assert validate_scaling_factor([np.int64(2), np.float32(0.5)], n_dim=2) == [
+        2.0,
+        0.5,
+    ]
+    assert validate_scaling_factor([[np.int64(2), 1]], n_dim=2, n_layers=1) == [
+        [2.0, 1.0]
+    ]
