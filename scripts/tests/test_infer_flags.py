@@ -4,6 +4,7 @@
 """Every benchmark infer.py takes --checkpoint, --data-dir and --out (no GPU needed)."""
 
 import argparse
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +16,14 @@ from scripts.benchmarks._cli import add_standard_args, checkpoint_dir, select_ru
 ROOT = Path(__file__).resolve().parents[2]
 PROBLEMS = [
     "airfrans",
-    "car_cfd",
+    # car_cfd reads its meshes with open3d, imported at module level.
+    pytest.param(
+        "car_cfd",
+        marks=pytest.mark.skipif(
+            importlib.util.find_spec("open3d") is None,
+            reason="the car_cfd benchmark needs open3d (the open3d extra)",
+        ),
+    ),
     "cavity",
     "chip_cooling",
     "darcy",
