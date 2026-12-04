@@ -310,6 +310,8 @@ def load_shapenet_car(
         read, and reloaded from there on subsequent calls (`use_cache=True`)
         -- mirrors the reference's `--save_dir`/`--preprocessed` workflow,
         skipping the expensive VTK/SDF/normal computation on reruns.
+        Entries are keyed by sample path only (not by `data_dir`), so use a
+        separate `cache_dir` for each copy or version of the dataset.
     use_cache : bool, default True
         Whether to read from `cache_dir` if a cached `.npz` already
         exists there. Set False to force recomputation (e.g. after changing

@@ -25,6 +25,7 @@ point at a local copy before running the benchmark's `train.py` or
 `infer.py`.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -170,10 +171,24 @@ def build_domain_mask(coords, y_grid, z_grid):
     return mask
 
 
+def _source_fingerprint(coords: np.ndarray, fields: np.ndarray) -> str:
+    """SHA-256 of the mesh coordinates and fields a grid cache was built from."""
+    h = hashlib.sha256()
+    for arr in (coords, fields):
+        arr = np.ascontiguousarray(arr, dtype=np.float32)
+        h.update(str(arr.shape).encode())
+        h.update(arr.tobytes())
+    return h.hexdigest()
+
+
 def build_grid_cache(coords, fields, cache_path: Path, grid_h=GRID_H, grid_w=GRID_W):
     """
     Rasterise all CFD fields onto a regular (grid_h x grid_w) grid, or load
     a compatible cache from disk.
+
+    The cache stores a fingerprint of ``coords`` and ``fields``, and is only
+    reused when it matches, so a cache built from one dataset is never
+    returned for another (it is rebuilt instead).
 
     Returns
     -------
@@ -184,12 +199,14 @@ def build_grid_cache(coords, fields, cache_path: Path, grid_h=GRID_H, grid_w=GRI
     z_grid          : (W,) float64
     """
     cache_path.parent.mkdir(parents=True, exist_ok=True)
+    fingerprint = _source_fingerprint(coords, fields)
 
     if cache_path.exists():
         try:
             d = np.load(cache_path)
             required = {
                 "cache_version",
+                "source_fingerprint",
                 "grid_fields_nan",
                 "grid_fields",
                 "mask",
@@ -197,9 +214,11 @@ def build_grid_cache(coords, fields, cache_path: Path, grid_h=GRID_H, grid_w=GRI
                 "z_grid",
             }
             if required.issubset(d.files):
-                if int(d["cache_version"]) == CACHE_VERSION and d["grid_fields"].shape[
-                    1:
-                ] == (grid_h, grid_w):
+                if (
+                    int(d["cache_version"]) == CACHE_VERSION
+                    and d["grid_fields"].shape[1:] == (grid_h, grid_w)
+                    and str(d["source_fingerprint"]) == fingerprint
+                ):
                     logger.info(f"Loading cached FNO grid data from {cache_path}")
                     return (
                         d["grid_fields_nan"],
@@ -242,6 +261,7 @@ def build_grid_cache(coords, fields, cache_path: Path, grid_h=GRID_H, grid_w=GRI
     np.savez_compressed(
         cache_path,
         cache_version=np.array(CACHE_VERSION, dtype=np.int32),
+        source_fingerprint=np.array(fingerprint),
         grid_fields_nan=grid_fields_nan,
         grid_fields=grid_fields,
         mask=mask.astype(np.uint8),

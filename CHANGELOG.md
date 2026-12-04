@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scirex.data.datasets.chipcooling.build_grid_cache` stores a fingerprint of the mesh
+  coordinates and fields in the cache and rebuilds it when they differ. The cache name
+  only records the sample count and grid size, so a cache built from one dataset was
+  returned for another of the same size. Existing caches have no fingerprint and are
+  rebuilt once.
 - `FNO` raises `ValueError` when an explicit `output_shape` is given together with
   `domain_padding`. The shapes apply to the padded domain, so the final unpad returned
   a wrong size without an error (16 x 16 for `output_shape=(24, 24)` on a 16 x 16 input

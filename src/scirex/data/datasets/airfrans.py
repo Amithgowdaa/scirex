@@ -268,6 +268,9 @@ def load_airfrans(
     cache_dir : path, optional
         If given, each case's computed `(x, y, pos, surf)` arrays are
         cached to `<cache_dir>/<case_id>.npz` after the first VTK read.
+        Entries are keyed by case id only, so use a separate `cache_dir`
+        for each copy or version of the dataset: a cache written from one
+        `data_dir` is reused for any other with the same case ids.
     use_cache : bool, default True
         Whether to read from `cache_dir` if a cached `.npz` already
         exists there.

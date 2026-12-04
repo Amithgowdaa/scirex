@@ -250,3 +250,66 @@ def test_evaluate_model_perfect_prediction():
     assert m["RMSE"] == pytest.approx(0.0, abs=1e-6)
     assert m["MAE"] == pytest.approx(0.0, abs=1e-6)
     assert m["R2_per_sample"].shape == (5,)
+
+
+# ---------------------------------------------------------------------------
+# build_grid_cache
+# ---------------------------------------------------------------------------
+
+
+def _grid_inputs(n_sim: int, offset: float):
+    rng = np.random.default_rng(0)
+    coords = np.zeros((64, 3), dtype=np.float32)
+    coords[:, 1] = rng.uniform(0.0, 1.0, 64)
+    coords[:, 2] = rng.uniform(0.0, 2.0, 64)
+    fields = (offset + rng.normal(size=(n_sim, 64))).astype(np.float32)
+    return coords, fields
+
+
+def test_build_grid_cache_reuses_cache_for_the_same_data(tmp_path):
+    coords, fields = _grid_inputs(3, offset=0.0)
+    cache = tmp_path / "grid.npz"
+    first = cc.build_grid_cache(coords, fields, cache, grid_h=8, grid_w=8)
+    mtime = cache.stat().st_mtime_ns
+    second = cc.build_grid_cache(coords, fields, cache, grid_h=8, grid_w=8)
+    assert cache.stat().st_mtime_ns == mtime  # loaded, not rewritten
+    for a, b in zip(first, second):
+        np.testing.assert_array_equal(a, b)
+
+
+def test_build_grid_cache_rebuilds_for_different_data_of_the_same_shape(tmp_path):
+    # Same sample count and grid size, so the cache name is the same; the
+    # cache built from dataset A must not be returned for dataset B.
+    cache = tmp_path / "grid.npz"
+    coords_a, fields_a = _grid_inputs(3, offset=0.0)
+    coords_b, fields_b = _grid_inputs(3, offset=100.0)
+    cc.build_grid_cache(coords_a, fields_a, cache, grid_h=8, grid_w=8)
+    _, grid_b, mask_b, _, _ = cc.build_grid_cache(
+        coords_b, fields_b, cache, grid_h=8, grid_w=8
+    )
+    fresh_dir = tmp_path / "fresh"
+    _, grid_ref, _, _, _ = cc.build_grid_cache(
+        coords_b, fields_b, fresh_dir / "grid.npz", grid_h=8, grid_w=8
+    )
+    np.testing.assert_array_equal(grid_b, grid_ref)
+    assert grid_b[:, mask_b].mean() > 50.0
+
+
+def test_build_grid_cache_rebuilds_a_cache_without_a_fingerprint(tmp_path):
+    coords, fields = _grid_inputs(2, offset=5.0)
+    cache = tmp_path / "grid.npz"
+    _, grid, mask, y_grid, z_grid = cc.build_grid_cache(
+        coords, fields, cache, grid_h=8, grid_w=8
+    )
+    # A cache written before the fingerprint was added, holding other values.
+    np.savez_compressed(
+        cache,
+        cache_version=np.array(cc.CACHE_VERSION, dtype=np.int32),
+        grid_fields_nan=np.zeros_like(grid),
+        grid_fields=np.zeros_like(grid),
+        mask=mask.astype(np.uint8),
+        y_grid=y_grid,
+        z_grid=z_grid,
+    )
+    _, rebuilt, _, _, _ = cc.build_grid_cache(coords, fields, cache, grid_h=8, grid_w=8)
+    np.testing.assert_array_equal(rebuilt, grid)
