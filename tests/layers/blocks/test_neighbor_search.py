@@ -6,6 +6,7 @@ Tests fallback neighbor search on a small 2D grid
 that was calculated manually.
 """
 
+import warnings
 from typing import cast
 
 import jax
@@ -591,3 +592,33 @@ def test_precompute_neighbors_equals_search_then_convert() -> None:
     )
     for key in ("neighbors_index", "segment_ids", "counts"):
         np.testing.assert_array_equal(got[key], want[key])
+
+
+_SEARCHES = [
+    native_neighbor_search,
+    native_neighbor_search_chunked,
+    native_neighbor_search_chunked_optimized,
+]
+
+
+@pytest.mark.parametrize("search", _SEARCHES, ids=lambda f: f.__name__)
+def test_index_dtype_is_int32_without_x64_and_does_not_warn(search) -> None:
+    """Without jax_enable_x64 the indices are int32, the widest integer JAX
+    has, and asking for them does not warn that int64 is unavailable."""
+    pts = jnp.linspace(0.0, 1.0, 12).reshape(4, 3)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = search(pts, pts, 0.6)
+        empty = search(pts, pts + 10.0, 0.1)
+    for res in (out, empty):
+        assert res["neighbors_index"].dtype == jnp.int32
+        assert res["neighbors_row_splits"].dtype == jnp.int32
+
+
+@pytest.mark.needs_x64
+@pytest.mark.parametrize("search", _SEARCHES, ids=lambda f: f.__name__)
+def test_index_dtype_is_int64_with_x64(search) -> None:
+    pts = jnp.linspace(0.0, 1.0, 12).reshape(4, 3)
+    out = search(pts, pts, 0.6)
+    assert out["neighbors_index"].dtype == jnp.int64
+    assert out["neighbors_row_splits"].dtype == jnp.int64

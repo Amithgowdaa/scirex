@@ -119,6 +119,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of `[0, 1, 0, 1, 2, 1, 2, 3, 2, 3]`); `neighbors_row_splits` and `weights` were
   correct. `NeighborSearch`, `kdtree_neighbor_search` and the benchmarks use other
   searches and are unaffected.
+- `NeighborSearch`, `native_neighbor_search`, `native_neighbor_search_chunked` and
+  `native_neighbor_search_chunked_optimized` no longer warn "Explicitly requested dtype
+  int64 ... will be truncated to dtype int32" on every call. Without `jax_enable_x64`
+  they return int32 indices, as before but without asking for int64; with it, int64.
+  The docstrings now say so. Results are unchanged.
 - `PTDataset` (and `DarcyDataset`, `NavierStokesDataset`) with `channels_squeezed=True`
   now applies `input_subsampling_rate` / `output_subsampling_rate` to every spatial axis.
   The spatial rank was taken from the stored array before the channel axis was added,

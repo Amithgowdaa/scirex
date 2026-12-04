@@ -32,6 +32,15 @@ def _fixed_radius_search_class() -> type | None:
     return FixedRadiusSearch
 
 
+def _index_dtype() -> jnp.dtype:
+    """int64 with `jax_enable_x64`, otherwise int32, the widest JAX integer.
+
+    Asking for `jnp.int64` without x64 gives int32 too, but with a warning.
+    Read at call time, since x64 can be switched on after import.
+    """
+    return jax.dtypes.canonicalize_dtype(jnp.int64)
+
+
 # Uses open3d by default which, as of October 2024, requires torch 2.0 and cuda11.*
 class NeighborSearch(nn.Module):
     """Neighborhood search between two arbitrary coordinate meshes.
@@ -82,13 +91,14 @@ class NeighborSearch(nn.Module):
         -------
         return_dict : dict
             Dictionary with keys: neighbors_index, neighbors_row_splits
-                neighbors_index: jnp.ndarray with dtype=int64
+                neighbors_index: jnp.ndarray with dtype=int64, or int32
+                    unless jax_enable_x64 is set
                     Index of each neighbor in data for every point
                     in queries. Neighbors are ordered in the same orderings
                     as the points in queries. Open3d and torch_cluster
                     implementations can differ by a permutation of the
                     neighbors for every point.
-                neighbors_row_splits: jnp.ndarray of shape [m+1] with dtype=int64
+                neighbors_row_splits: jnp.ndarray of shape [m+1], same dtype
                     The value at index j is the sum of the number of
                     neighbors up to query point j-1. First element is 0
                     and last element is the total number of neighbors.
@@ -98,10 +108,10 @@ class NeighborSearch(nn.Module):
         if self._use_open3d:
             search_return = self.search_fn(data, queries, radius)
             return_dict["neighbors_index"] = jnp.array(
-                search_return.neighbors_index, dtype=jnp.int64
+                search_return.neighbors_index, dtype=_index_dtype()
             )
             return_dict["neighbors_row_splits"] = jnp.array(
-                search_return.neighbors_row_splits, dtype=jnp.int64
+                search_return.neighbors_row_splits, dtype=_index_dtype()
             )
         else:
             return_dict = native_neighbor_search_chunked(
@@ -162,8 +172,8 @@ def native_neighbor_search(
     )  # cumulative neighborhood sizes
     splits = jnp.concatenate((jnp.array([0.0]), nbrhd_sizes))
 
-    nbr_dict["neighbors_index"] = nbr_indices.astype(jnp.int64)
-    nbr_dict["neighbors_row_splits"] = splits.astype(jnp.int64)
+    nbr_dict["neighbors_index"] = nbr_indices.astype(_index_dtype())
+    nbr_dict["neighbors_row_splits"] = splits.astype(_index_dtype())
 
     return nbr_dict
 
@@ -233,7 +243,7 @@ def native_neighbor_search_chunked(
             actual_count = jnp.sum(query_mask)
             nbr_idx = nbr_idx[:actual_count]  # Trim to actual count
 
-            nbr_indices_list.append(nbr_idx.astype(jnp.int64))
+            nbr_indices_list.append(nbr_idx.astype(_index_dtype()))
             counts.append(int(actual_count))
 
             if return_norm:
@@ -244,12 +254,12 @@ def native_neighbor_search_chunked(
     if nbr_indices_list:
         nbr_indices = jnp.concatenate(nbr_indices_list)
     else:
-        nbr_indices = jnp.array([], dtype=jnp.int64)
+        nbr_indices = jnp.array([], dtype=_index_dtype())
 
-    splits = jnp.concatenate([jnp.array([0]), jnp.array(counts, dtype=jnp.int64)])
-    splits = jnp.cumsum(splits).astype(jnp.int64)
+    splits = jnp.concatenate([jnp.array([0]), jnp.array(counts, dtype=_index_dtype())])
+    splits = jnp.cumsum(splits).astype(_index_dtype())
 
-    nbr_dict["neighbors_index"] = nbr_indices.astype(jnp.int64)
+    nbr_dict["neighbors_index"] = nbr_indices.astype(_index_dtype())
     nbr_dict["neighbors_row_splits"] = splits
 
     if return_norm:
@@ -314,7 +324,7 @@ def native_neighbor_search_chunked_optimized(
         # row_idx is the query index within the batch, data_idx is the neighbor index
         row_idx, data_idx = jnp.nonzero(mask)
 
-        nbr_indices_list.append(data_idx.astype(jnp.int64))
+        nbr_indices_list.append(data_idx.astype(_index_dtype()))
 
         if return_norm:
             # Extract weights for the whole batch in one sweep
@@ -334,8 +344,8 @@ def native_neighbor_search_chunked_optimized(
     nbr_dict = {
         "neighbors_index": jnp.concatenate(nbr_indices_list)
         if nbr_indices_list
-        else jnp.array([], dtype=jnp.int64),
-        "neighbors_row_splits": jnp.array(row_splits, dtype=jnp.int64),
+        else jnp.array([], dtype=_index_dtype()),
+        "neighbors_row_splits": jnp.array(row_splits, dtype=_index_dtype()),
     }
 
     if return_norm:
