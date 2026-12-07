@@ -31,7 +31,7 @@ release (see the [API policy](../../dev_guide/api_policy.md)).
 | Data | Generated from the Kirsch solution: far-field loads `S_xx, S_yy, S_xy ~ U(-1, 1)`, 1000 train / 200 test (different seeds), on a polar grid of 24 log-spaced radii x 64 angles (1536 points) |
 | Optimiser | Adam, learning rate 1e-3 with cosine decay to 0, 300 epochs, batch 50 |
 | Metric | Relative L2 error per test sample over all points and the three components, averaged over the 200 test samples |
-| Full-run values | 2.31% mean test relative L2; stress concentration factor 2.966 (exact 3). Measured on a CPU (AMD Ryzen 9 8940HX), about 25 s for the whole run |
+| Full-run values | 2.39% mean test relative L2; stress concentration factor 2.970 (exact 3). Measured on a CPU (AMD Ryzen 9 8940HX), about 25 s for the whole run |
 
 ## Setup
 
@@ -573,13 +573,13 @@ Full run, seed 0, on a CPU (AMD Ryzen 9 8940HX), about 25 s in total:
 
 | Test relative L2 | Value |
 |---|---|
-| Mean (the metric) | 2.31% |
-| Median | 2.42% |
-| 90th percentile | 2.73% |
-| Worst of 200 | 4.03% |
+| Mean (the metric) | 2.39% |
+| Median | 2.50% |
+| 90th percentile | 2.88% |
+| Worst of 200 | 4.08% |
 
 Stress concentration factor read from the network under a unit tension:
-**2.966**, against 3 exactly (1.1% low). The `--smoke` run reaches only about
+**2.970**, against 3 exactly (1.0% low). The `--smoke` run reaches only about
 57% in its 10 epochs; it checks that the code runs, not that it learns.
 
 ![Hoop stress at the edge of the hole](../../assets/tutorials/Kirsch_DeepONet/hole_stress.png)

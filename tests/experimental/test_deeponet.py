@@ -5,12 +5,14 @@
 
 The four tests the new-example guide requires of every model (output shape,
 finite gradients, a tiny overfit, an unknown config key refused), plus the
-two query layouts, the split-branch multi-output form against a hand-written
-inner product, and a checkpoint round trip.
+two query layouts, every multi-output strategy against a hand-written inner
+product, the coordinate embedding, custom branch and trunk nets, dropout,
+the refused options and a checkpoint round trip.
 """
 
 from pathlib import Path
 
+import flax.linen as nn
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -58,28 +60,141 @@ def test_per_sample_queries_match_shared_queries() -> None:
     np.testing.assert_allclose(per_sample, shared, rtol=1e-6, atol=1e-6)
 
 
-def test_split_branch_trunk_is_a_per_channel_inner_product() -> None:
-    """Channel ``c`` is ``sum_k b[c, k] t[c, k] + b0[c]``, from the nets' outputs."""
-    model, params = _build(out_channels=2)
-    params = jax.tree_util.tree_map(lambda x: x, params)
+def _mlp_by_hand(p: dict, x: jnp.ndarray, last_act: bool) -> jnp.ndarray:
+    """The built-in tanh MLP (one hidden layer), from its parameters."""
+    h = jnp.tanh(x @ p["Dense_0"]["kernel"] + p["Dense_0"]["bias"])
+    h = h @ p["Dense_1"]["kernel"] + p["Dense_1"]["bias"]
+    return jnp.tanh(h) if last_act else h
+
+
+@pytest.mark.parametrize(
+    "strategy", ["split_both", "split_branch", "split_trunk", "independent"]
+)
+def test_multi_output_is_a_per_channel_inner_product(strategy: str) -> None:
+    """Channel ``c`` is ``sum_k b[c, k] t[c, k] + b0[c]``, for every strategy."""
+    model, params = _build(out_channels=2, multi_output=strategy)
     params["params"]["output_bias"] = jnp.array([0.5, -1.0])
     u = jax.random.normal(jax.random.PRNGKey(1), (2, 6))
     y = jax.random.uniform(jax.random.PRNGKey(2), (4, 2))
     p = params["params"]
 
-    def dense(name, x):
-        return x @ p[name]["kernel"] + p[name]["bias"]
-
-    b = dense("branch_out", jnp.tanh(dense("branch_0", u))).reshape(2, 2, 8)
-    t = jnp.tanh(dense("trunk_out", jnp.tanh(dense("trunk_0", y)))).reshape(4, 2, 8)
+    if strategy == "independent":
+        b = jnp.stack([_mlp_by_hand(p[f"branch_{c}"], u, False) for c in (0, 1)], 1)
+        t = jnp.stack([_mlp_by_hand(p[f"trunk_{c}"], y, True) for c in (0, 1)], 1)
+    else:
+        b = _mlp_by_hand(p["branch"], u, False)
+        t = _mlp_by_hand(p["trunk"], y, True)
+        # a net shared by the channels gives the same features to both
+        b = b.reshape(2, 2, 8) if b.shape[-1] == 16 else jnp.stack([b, b], 1)
+        t = t.reshape(4, 2, 8) if t.shape[-1] == 16 else jnp.stack([t, t], 1)
     expected = jnp.einsum("bcp,ncp->bnc", b, t) + p["output_bias"]
     np.testing.assert_allclose(
         model.apply(params, u, y), expected, rtol=1e-5, atol=1e-6
     )
 
 
-def test_gradients_are_finite_and_reach_every_parameter() -> None:
-    model, params = _build()
+def test_split_strategies_are_one_model_for_one_channel() -> None:
+    u = jax.random.normal(jax.random.PRNGKey(1), (3, 6))
+    y = jax.random.uniform(jax.random.PRNGKey(2), (7, 2))
+    outs = []
+    for strategy in ("split_both", "split_branch", "split_trunk"):
+        model, params = _build(out_channels=1, multi_output=strategy)
+        outs.append(np.asarray(model.apply(params, u, y)))
+    np.testing.assert_array_equal(outs[0], outs[1])
+    np.testing.assert_array_equal(outs[0], outs[2])
+
+
+@pytest.mark.parametrize("embedding", ["nerf", "transformer"])
+def test_coord_embedding_feeds_sine_features_to_the_trunk(embedding: str) -> None:
+    model, params = _build(coord_embedding=embedding, num_frequencies=3)
+    # y (2) + sin/cos of 3 frequencies per coordinate (12) go into the trunk
+    assert params["params"]["trunk"]["Dense_0"]["kernel"].shape == (14, 16)
+    u = jax.random.normal(jax.random.PRNGKey(1), (2, 6))
+    y = jax.random.uniform(jax.random.PRNGKey(2), (5, 2))
+    out = model.apply(params, u, y)
+    assert out.shape == (2, 5, 3)
+    assert bool(jnp.all(jnp.isfinite(out)))
+
+
+class _ConvBranch(nn.Module):
+    width: int
+
+    @nn.compact
+    def __call__(self, x: jnp.ndarray) -> jnp.ndarray:
+        h = nn.tanh(nn.Conv(4, (3, 3))(x))
+        return nn.Dense(self.width)(h.reshape(x.shape[0], -1))
+
+
+def test_custom_branch_and_trunk_nets_replace_the_mlps() -> None:
+    model = DeepONet(
+        n_sensors=0,  # not checked with a custom branch net
+        out_channels=3,
+        latent_dim=8,
+        branch_net=_ConvBranch(width=24),
+        trunk_net=nn.Dense(24),
+    )
+    images = jnp.ones((2, 6, 6, 1))  # the input function as a 6 x 6 image
+    y = jnp.zeros((5, 2))
+    params = model.init(jax.random.PRNGKey(0), images, y)
+    assert set(params["params"]) == {"branch_net", "trunk_net", "output_bias"}
+    assert model.apply(params, images, y).shape == (2, 5, 3)
+
+
+def test_a_custom_net_of_the_wrong_width_is_refused() -> None:
+    model = DeepONet(n_sensors=6, out_channels=3, latent_dim=8, trunk_net=nn.Dense(8))
+    with pytest.raises(
+        ValueError, match=r"trunk net must return \(\.\.\., n_points, 24\)"
+    ):
+        model.init(jax.random.PRNGKey(0), jnp.ones((1, 6)), jnp.zeros((5, 2)))
+
+
+def test_dropout_acts_only_when_not_deterministic() -> None:
+    model, params = _build(dropout_rate=0.5)
+    u = jax.random.normal(jax.random.PRNGKey(1), (2, 6))
+    y = jax.random.uniform(jax.random.PRNGKey(2), (5, 2))
+    off = model.apply(params, u, y)
+    np.testing.assert_array_equal(off, model.apply(params, u, y))
+    on = model.apply(
+        params, u, y, deterministic=False, rngs={"dropout": jax.random.PRNGKey(3)}
+    )
+    assert not np.allclose(off, on)
+
+
+def test_residual_mlps_build_and_run() -> None:
+    model = DeepONet(
+        n_sensors=6,
+        latent_dim=8,
+        branch_layers=(16, 16),
+        trunk_layers=(16, 16),
+        residual=True,
+    )
+    u, y = jnp.ones((2, 6)), jnp.zeros((5, 2))
+    params = model.init(jax.random.PRNGKey(0), u, y)
+    assert model.apply(params, u, y).shape == (2, 5, 1)
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (dict(multi_output="shared"), "unknown multi_output 'shared'"),
+        (dict(coord_embedding="fourier"), "unknown coord_embedding 'fourier'"),
+        (
+            dict(multi_output="independent", trunk_net=nn.Dense(8)),
+            "cannot be combined with a custom",
+        ),
+    ],
+)
+def test_unknown_options_are_refused(options: dict, message: str) -> None:
+    model = DeepONet(n_sensors=2, **options)
+    with pytest.raises(ValueError, match=message):
+        model.init(jax.random.PRNGKey(0), jnp.ones((1, 2)), jnp.zeros((3, 2)))
+
+
+@pytest.mark.parametrize(
+    "strategy", ["split_both", "split_branch", "split_trunk", "independent"]
+)
+def test_gradients_are_finite_and_reach_every_parameter(strategy: str) -> None:
+    model, params = _build(multi_output=strategy)
     u = jax.random.normal(jax.random.PRNGKey(1), (4, 6))
     y = jax.random.uniform(jax.random.PRNGKey(2), (9, 2))
     target = jax.random.normal(jax.random.PRNGKey(3), (4, 9, 3))
@@ -135,6 +250,8 @@ def test_wrong_input_shapes_are_refused() -> None:
         model.apply(params, jnp.ones((2, 5)), jnp.zeros((3, 2)))
     with pytest.raises(ValueError, match="y must have shape"):
         model.apply(params, jnp.ones((2, 6)), jnp.zeros((3, 3)))
+    with pytest.raises(ValueError, match="per-sample y has batch 3"):
+        model.apply(params, jnp.ones((2, 6)), jnp.zeros((3, 4, 2)))
 
 
 def test_unknown_activation_is_refused() -> None:

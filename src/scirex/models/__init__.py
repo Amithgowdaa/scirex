@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     from .gino import GINO
     from .transolver import Transolver
     from .wno import WNO
-    from .deeponet import DeepONet
 
 __all__ = [
     "FNO",
@@ -34,7 +33,6 @@ __all__ = [
     "BaseModel",
     "FNOClassic2d",
     "Transolver",
-    "DeepONet",
     "available_models",
     "get_model_jax",
 ]
@@ -46,7 +44,6 @@ _LAZY_EXPORTS: dict[str, str] = {
     "GINO": "scirex.models.gino",
     "Transolver": "scirex.models.transolver",
     "WNO": "scirex.models.wno",
-    "DeepONet": "scirex.models.deeponet",
     "available_models": "scirex.models.base",
     "get_model_jax": "scirex.models.base",
 }

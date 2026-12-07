@@ -15,9 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Experimental `DeepONet` in `scirex.experimental.deeponet` (Lu et al. 2021): branch
-  and trunk MLPs, several output channels in the split branch-and-trunk form, query
-  points shared by the batch or given per sample. `get_model_jax` builds it under the
-  name `"deeponet"`.
+  and trunk MLPs built from `scirex.layers`, query points shared by the batch or given
+  per sample. Options: four ways to share the nets between output channels
+  (`multi_output`: `split_both`, `split_branch`, `split_trunk`, `independent`; Lu et al.
+  2022), sinusoidal features of the query coordinates (`coord_embedding`), residual
+  connections, dropout, and custom Flax modules for the branch or trunk (`branch_net`,
+  `trunk_net`, for example a CNN branch). `get_model_jax` builds it under the name
+  `"deeponet"`.
 - Tutorial *Stresses around a hole (Kirsch) with DeepONet*
   (`doc/tutorials/Others/Kirsch_DeepONet.md`, `scripts/tutorials/kirsch_deeponet.py`):
   a solid-mechanics example that maps the traction on the outer circle of a plate with a

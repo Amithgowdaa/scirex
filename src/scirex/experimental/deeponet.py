@@ -148,7 +148,7 @@ class DeepONet(BaseModel, name="deeponet"):
     Examples
     --------
     >>> import jax, jax.numpy as jnp
-    >>> from scirex.models import DeepONet
+    >>> from scirex.experimental.deeponet import DeepONet
     >>> model = DeepONet(n_sensors=50, coord_dim=2, out_channels=3, latent_dim=32)
     >>> u = jnp.ones((4, 50))     # (batch, sensors)
     >>> y = jnp.ones((200, 2))    # (query points, coordinates), shared by the batch
