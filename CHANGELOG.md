@@ -288,6 +288,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.0789 (0.0779), drag correlation 0.6497 (0.6685). GIWO: 0.0690 (0.0696), 0.2015
   (0.2018), 0.0705 (0.0660), 0.7821 (0.7870). The ranking of the models is unchanged,
   and Transolver's results and the released weights are unchanged.
+- `doc/benchmarks/checkpoint_inventory.csv` and `checkpoint_inventory.sha256` are
+  regenerated for those two checkpoints: the file hashes, training commit and date now
+  describe the Hugging Face runs. The duplicate `airfrans/gino/table3_500ep` entry, a
+  copy of `airfrans/data_driven/gino/table3_500ep` with the same hashes, is removed.
 
 ## [1.0.0] - 2026-11-12
 
