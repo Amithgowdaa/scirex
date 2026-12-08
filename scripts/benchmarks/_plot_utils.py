@@ -36,6 +36,20 @@ def _to_2d(arr) -> np.ndarray:
     return a
 
 
+def used_points(points, faces) -> tuple[np.ndarray, np.ndarray]:
+    """The points that ``faces`` uses, and ``faces`` renumbered to them.
+
+    Every ShapeNetCar ``quadpress_smpl.vtk`` holds 96 points that no quad
+    uses, in a box about twice the size of the car. ``load_surface_mesh``
+    keeps them, since the pressure arrays are in file order, so a plot that
+    sizes its axes from all the points draws the car at half size. A mesh
+    whose points are all used comes back unchanged.
+    """
+    points, faces = np.asarray(points), np.asarray(faces)
+    used, inverse = np.unique(faces, return_inverse=True)
+    return points[used], inverse.reshape(faces.shape)
+
+
 def plot_contours(
     inp,
     pred,
@@ -369,6 +383,8 @@ def plot_car_surface_pressure(
     # case-study figures in the paper and reference repo).
     plot_points = points[:, [0, 2, 1]]
     verts = plot_points[quads]  # (n_cells, 4, 3)
+    # the axes frame the car: not the unused points around it (see used_points)
+    plot_points = used_points(plot_points, quads)[0]
 
     pred = np.asarray(pred).ravel()
     truth = np.asarray(truth).ravel()

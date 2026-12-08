@@ -279,12 +279,17 @@ def _draw(ax, c: dict, k: int, values: np.ndarray, cmap: str, vmin: float, vmax:
         return m
     from matplotlib.colors import Normalize
 
-    v, t = c[f"v{k}"], c[f"t{k}"]
+    from scripts.benchmarks._plot_utils import used_points
+
+    t = c[f"t{k}"]
+    # draw only the points the triangles use, so the axes frame the car and not
+    # the unused points around it (every ShapeNetCar mesh has some)
+    v, tv = used_points(c[f"v{k}"], t)
     surf = ax.plot_trisurf(
         v[:, 0],
         v[:, 2],
         v[:, 1],
-        triangles=t,
+        triangles=tv,
         linewidth=0,
         antialiased=False,
         shade=False,

@@ -269,6 +269,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1 - 4.4e-7, and no reported result changes. The batches are now merged through their
   centred second moments, which keeps the std precise when the mean is large compared
   with the std; for float32 data with std 1.0 and mean 1e4 the old merge returned 2.8.
+- `scirex.data.datasets.shapenet_car_drag.load_surface_mesh` returns the file's points
+  and quads in file order. It used `vtkDataSetSurfaceFilter`, which drops the points no
+  quad uses and renumbers the rest. Every ShapeNetCar `quadpress_smpl.vtk` has 96 such
+  points, so per-point arrays in file order, such as the surface pressure, were drawn on
+  the wrong vertices: the surface contours and VTK exports of
+  `scripts/benchmarks/shapenetcar/infer.py` and `scripts/benchmarks/make_figures.py` had
+  scrambled colours. A ShapeNetCar mesh now has 3682 points instead of 3586; the quads
+  describe the same surface. The scores were not affected. The unused points form a box
+  about twice the size of the car, so the surface plots now take their axis limits from
+  the points the faces use, and the car is not drawn at half size.
 
 ## [1.0.0] - 2026-11-12
 
