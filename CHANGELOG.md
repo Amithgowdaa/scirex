@@ -292,6 +292,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   regenerated for those two checkpoints: the file hashes, training commit and date now
   describe the Hugging Face runs. The duplicate `airfrans/gino/table3_500ep` entry, a
   copy of `airfrans/data_driven/gino/table3_500ep` with the same hashes, is removed.
+- `scripts/benchmarks/make_figures.py summary` draws the experimental GIWO next to GINO
+  for the problems with a GIWO page (ShapeNetCar and Car-CFD), as `comparison.md`
+  describes, and titles the ShapeNetCar bars "Car-Design-ShapeNetCar" again. The
+  redrawn ShapeNetCar bars had lost the GIWO bar; the Car-CFD ones now redraw unchanged.
 
 ## [1.0.0] - 2026-11-12
 

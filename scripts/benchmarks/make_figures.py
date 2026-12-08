@@ -1004,6 +1004,26 @@ def render_airfrans_accuracy(assets: Path, out: Path) -> None:
 # model as bars, from the same values as the matrix pages
 # ---------------------------------------------------------------------------
 
+EXPERIMENTAL_DOC = _REPO_ROOT / "doc" / "benchmarks" / "experimental"
+# Titles of the summary bars, where they name the dataset differently from the
+# matrix pages
+SUMMARY_TITLES = {"shapenetcar": "Car-Design-ShapeNetCar"}
+
+
+def summary_models(
+    problem_key: str, models: tuple[str, ...], experimental: Path = EXPERIMENTAL_DOC
+) -> tuple[str, ...]:
+    """The models in the summary bars of a problem, in order.
+
+    The matrix pages leave out the experimental GIWO (it has its own page,
+    ``doc/benchmarks/experimental/<problem>_giwo.md``), but the summary bars of
+    those problems show it next to GINO, as ``comparison.md`` says.
+    """
+    out = list(models)
+    if (experimental / f"{problem_key}_giwo.md").is_file() and "giwo" not in out:
+        out.insert(out.index("gino") + 1 if "gino" in out else len(out), "giwo")
+    return tuple(out)
+
 
 def render_summary(out: Path) -> None:
     import matplotlib.pyplot as plt
@@ -1014,7 +1034,7 @@ def render_summary(out: Path) -> None:
     plt.rcParams.update(FONT)
     for p in mb.PROBLEMS:
         acc, cost = {}, {}
-        for m in mb.MODELS:
+        for m in summary_models(p.key, mb.MODELS):
             if not mb.has_page(p, m):
                 continue
             v = mb.value(p, m, p.accuracy) if p.accuracy else None
@@ -1071,7 +1091,7 @@ def render_summary(out: Path) -> None:
                 if name == "summary_accuracy"
                 else "mean wall-clock time of one training epoch"
             )
-            ax.set_title(f"{p.title}\n{sub}", pad=8)
+            ax.set_title(f"{SUMMARY_TITLES.get(p.key, p.title)}\n{sub}", pad=8)
             ax.grid(True, axis="y", color="#e5e5e5", linewidth=0.8)
             ax.set_axisbelow(True)
             for sp in ("top", "right"):
