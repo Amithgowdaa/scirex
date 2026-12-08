@@ -18,14 +18,14 @@ Metric: surface rel. L2 (%).
 
 | Model | Checkpoint | Parameters | SHA-256 | Reproduced | Download |
 |---|---|---|---|---|---|
-| GIWO | `shapenetcar_giwo` | 3,752,638 | `6904790e72f1` | 20.17 | [Hugging Face](https://huggingface.co/zenteiq-ai/scirex-giwo-shapenetcar) |
+| GIWO | `shapenetcar_giwo` | 3,752,638 | `ee80cf5e7f76` | 20.15 | [Hugging Face](https://huggingface.co/zenteiq-ai/scirex-giwo-shapenetcar) |
 
 ??? note "Configuration and training"
 
     **GIWO**, `shapenetcar_giwo`
 
     - Weights: `params.msgpack`
-    - SHA-256: 6904790e72f18bdcc19aaabdebfb9d4050ebf35c3a8c2115013c46c50986f860
+    - SHA-256: ee80cf5e7f769c7b227d2c92514cd2800cdb06a1d0efd8168ba9ca287654a294
     - Architecture: latent_grid=10, width=15, n_layers=4, level=1, wavelet="db4", gno_mlp_hidden=[64, 64], in_gno_radius=0.3, out_gno_radius=1.65
     - Training: learning_rate=0.001, n_epochs=200, pct_start=0.3, n_train=789
     - Epoch rule: final epoch (train.py saves the weights after the last epoch)

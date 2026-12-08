@@ -36,7 +36,7 @@ focuses on what GIWO changes.
 | Model | GIWO, assembled from [`GNOBlock`](../../api/layers.md#scirex.layers.GNOBlock), [`WNO`](../../api/models.md#scirex.models.WNO) and [`ChannelMLP`](../../api/layers.md#scirex.layers.ChannelMLP), wrapped for one car. Benchmark size (run `giwo_transolver_cost_matched`): latent grid 10 × 10 × 10, `width=15, n_layers=4`, wavelet `db4` at `level=1`, graph-kernel MLP `(64, 64)`, radii 0.3 (in) and 1.65 (out), 3,752,638 parameters. Smoke size: latent grid 8 × 8 × 8, `width=8, n_layers=2`, `db4` at `level=1`, MLP `(32, 32)`, radii 0.22 and 0.6, 381,484 parameters |
 | Data | [Car-Design-ShapeNetCar](../../dataset_guide/shapenetcar.md) (`mlcfd_data.zip`, about 2 GB zipped), 9 folds, about 889 cars. Fold 0: 789 train / 100 validation. Smoke: 4 train / 2 validation |
 | Metric | Relative L2 error on the validation fold: velocity over all points (`rel_l2_volume`) and pressure over the surface points (`rel_l2_surface`) |
-| Full-run values | `rel_l2_volume` 0.0696 and `rel_l2_surface` 0.2018. On the same benchmark: Transolver 0.0223 and 0.0767, GINO 0.0730 and 0.2149. No published GIWO number exists |
+| Full-run values | `rel_l2_volume` 0.0690 and `rel_l2_surface` 0.2015. On the same benchmark: Transolver 0.0223 and 0.0767, GINO 0.0731 and 0.2167. No published GIWO number exists |
 
 ## Setup
 
@@ -726,16 +726,16 @@ Training and validation loss per epoch of the same run:
 ![Full 200-epoch run: training and validation loss](../../assets/benchmarks/shapenetcar_giwo/error_curve.png)
 
 Seconds per epoch of the same run (the first epoch includes compilation; in
-`metrics.json`, epoch 0 took 33.9 s and the median epoch 23.5 s):
+`metrics.json`, epoch 0 took 63.4 s and the median epoch 23.1 s):
 
 ![Full 200-epoch run: compute cost per epoch](../../assets/benchmarks/shapenetcar_giwo/compute_cost.png)
 
 | Metric (validation fold 0, full 200-epoch run) | GIWO (`giwo_transolver_cost_matched`) | [GINO](../../benchmarks/shapenetcar/results/comparative.md#gino) (`gino_wide_radius`) | [Transolver](../../benchmarks/shapenetcar/results/comparative.md#transolver), same protocol | Paper Transolver ([[1]](#ref1)) |
 |---|---|---|---|---|
-| `rel_l2_volume` (velocity) | 0.0696 | 0.0730 | 0.0223 | 0.0207 |
-| `rel_l2_surface` (pressure) | 0.2018 | 0.2149 | 0.0767 | 0.0745 |
-| `c_d_mean_relative_drag_error` | 0.0660 | 0.0779 | 0.0106 | 0.0103 |
-| `rho_d_spearman_drag_correlation` | 0.7870 | 0.6685 | 0.9928 | 0.9935 |
+| `rel_l2_volume` (velocity) | 0.0690 | 0.0731 | 0.0223 | 0.0207 |
+| `rel_l2_surface` (pressure) | 0.2015 | 0.2167 | 0.0767 | 0.0745 |
+| `c_d_mean_relative_drag_error` | 0.0705 | 0.0789 | 0.0106 | 0.0103 |
+| `rho_d_spearman_drag_correlation` | 0.7821 | 0.6497 | 0.9928 | 0.9935 |
 
 The two drag-coefficient rows come from `infer.py`; this tutorial does not
 compute them.

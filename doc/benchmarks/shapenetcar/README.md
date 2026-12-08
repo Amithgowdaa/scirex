@@ -21,10 +21,10 @@ Predict the steady air flow around a car (velocity everywhere, and pressure on t
 
 | Metric | Transolver | GINO | Paper (Transolver) |
 |---|---|---|---|
-| Velocity error | **0.0223** | 0.0730 | 0.0207 |
-| Surface pressure error | **0.0767** | 0.2149 | 0.0745 |
-| Drag error | **0.0106** | 0.0779 | 0.0103 |
-| Drag correlation | **0.9928** | 0.6685 | 0.9935 |
+| Velocity error | **0.0223** | 0.0731 | 0.0207 |
+| Surface pressure error | **0.0767** | 0.2167 | 0.0745 |
+| Drag error | **0.0106** | 0.0789 | 0.0103 |
+| Drag correlation | **0.9928** | 0.6497 | 0.9935 |
 
 Both models have about 3.8 M parameters. The experimental GIWO is under [Experimental](../experimental/shapenetcar_giwo.md). The drag coefficient is computed after the fact from the predicted fields and is never trained on.
 

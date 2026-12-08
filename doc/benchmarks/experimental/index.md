@@ -33,12 +33,12 @@ problem. GINO and Transolver are shown for reference. Lower is better.
 
 | Problem | Metric | GIWO | GINO | Transolver |
 | --- | --- | ---: | ---: | ---: |
-| [ShapeNetCar](shapenetcar_giwo.md) | Relative L2, volume velocity | 6.96% | 7.30% | **2.23%** |
+| [ShapeNetCar](shapenetcar_giwo.md) | Relative L2, volume velocity | 6.90% | 7.31% | **2.23%** |
 | [Car-CFD](car_cfd_giwo.md) | Relative L2, surface pressure | 12.01% | 8.37% | **6.81%** |
 
 | Problem | Run | Parameters | Seconds per epoch |
 | --- | --- | ---: | ---: |
-| ShapeNetCar | `giwo_transolver_cost_matched` | 3,752,638 | ~23.5 |
+| ShapeNetCar | `giwo_transolver_cost_matched` | 3,752,638 | ~23.1 |
 | Car-CFD | `giwo_val` | 74,197,232 | ~11 |
 
 On ShapeNetCar GIWO is closer to Transolver than GINO is, but well behind it. On Car-CFD it is the least

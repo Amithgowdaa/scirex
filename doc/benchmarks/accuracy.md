@@ -17,7 +17,7 @@ The headline test error of every model on every problem. Each cell links to the 
 | **[Pipe Flow](pipe/README.md)** | [0.934%](pipe/results/comparative.md#fno) | [0.529%](pipe/results/comparative.md#wno) | [1.024%](pipe/results/comparative.md#gino) | [0.386%](pipe/results/comparative.md#transolver) |
 | **[Chip Cooling](chip_cooling/README.md)** | [0.041%](chip_cooling/results/comparative.md#fno) | [0.227%](chip_cooling/results/comparative.md#wno) | [0.248%](chip_cooling/results/comparative.md#gino) | [0.281%](chip_cooling/results/comparative.md#transolver) |
 | **[AirfRANS](airfrans/README.md)** | – | [0.446%](airfrans/results/comparative.md#wno) | [2.537%](airfrans/results/comparative.md#gino) | [0.131%](airfrans/results/comparative.md#transolver) |
-| **[ShapeNetCar](shapenetcar/README.md)** | – | – | [7.30%](shapenetcar/results/comparative.md#gino) | [2.23%](shapenetcar/results/comparative.md#transolver) |
+| **[ShapeNetCar](shapenetcar/README.md)** | – | – | [7.31%](shapenetcar/results/comparative.md#gino) | [2.23%](shapenetcar/results/comparative.md#transolver) |
 | **[Car-CFD](car_cfd/README.md)** | – | – | [8.37%](car_cfd/results/comparative.md#gino) | [6.81%](car_cfd/results/comparative.md#transolver) |
 
 ## What each row measures

@@ -39,10 +39,10 @@ for reference.
 
 | Metric | GIWO (`giwo_transolver_cost_matched`) | GINO (`gino_wide_radius`) | Transolver |
 |---|---|---|---|
-| `rel_l2_volume` | 0.0696 | 0.0730 | **0.0223** |
-| `rel_l2_surface` | 0.2018 | 0.2149 | **0.0767** |
-| `c_d_mean_relative_drag_error` | 0.0660 | 0.0779 | **0.0106** |
-| `rho_d_spearman_drag_correlation` | 0.7870 | 0.6685 | **0.9928** |
+| `rel_l2_volume` | 0.0690 | 0.0731 | **0.0223** |
+| `rel_l2_surface` | 0.2015 | 0.2167 | **0.0767** |
+| `c_d_mean_relative_drag_error` | 0.0705 | 0.0789 | **0.0106** |
+| `rho_d_spearman_drag_correlation` | 0.7821 | 0.6497 | **0.9928** |
 
 - **GIWO is consistently closer to Transolver than GINO is**, on every metric, although the two share the
   same GNO-in/GNO-out shell and differ only in the latent operator (WNO against FNO).
@@ -56,7 +56,7 @@ Training and test (split MSE) loss per epoch:
 
 | Model | Seconds per epoch | Epochs | Total |
 |---|---|---|---|
-| GIWO (`giwo_transolver_cost_matched`) | ~23.5 | 200 | ~82.5 min |
+| GIWO (`giwo_transolver_cost_matched`) | ~23.1 | 200 | ~81.6 min |
 | GINO (`gino_wide_radius`) | ~10.5 | 200 | ~37 min |
 | Transolver | ~17 | 200 | ~58.6 min |
 

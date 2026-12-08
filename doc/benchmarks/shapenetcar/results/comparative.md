@@ -72,10 +72,10 @@ Relative L2 (velocity, pressure) and drag-coefficient metrics on the held-out fo
 
 | Metric | Paper (Transolver) | Transolver (ours) | GINO (`gino_wide_radius`) |
 |---|---|---|---|
-| `rel_l2_volume` | 0.0207 | **0.0223** | 0.0730 |
-| `rel_l2_surface` | 0.0745 | **0.0767** | 0.2149 |
-| `c_d_mean_relative_drag_error` | 0.0103 | **0.0106** | 0.0779 |
-| `rho_d_spearman_drag_correlation` | 0.9935 | **0.9928** | 0.6685 |
+| `rel_l2_volume` | 0.0207 | **0.0223** | 0.0731 |
+| `rel_l2_surface` | 0.0745 | **0.0767** | 0.2167 |
+| `c_d_mean_relative_drag_error` | 0.0103 | **0.0106** | 0.0789 |
+| `rho_d_spearman_drag_correlation` | 0.9935 | **0.9928** | 0.6497 |
 
 - **Transolver's global slice attention clearly outperforms the local
   operator here.** GINO does not close the gap at a matched parameter budget.

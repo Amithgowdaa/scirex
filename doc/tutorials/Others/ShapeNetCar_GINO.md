@@ -30,7 +30,7 @@ the same benchmark; this page focuses on what GINO adds.
 | Model | GINO, [`scirex.models.GINO`](../../api/models.md#scirex.models.GINO), wrapped for one car. Benchmark size (run `gino_wide_radius`): latent grid 10 × 10 × 10, `modes=6, width=57, n_layers=4`, graph-kernel MLP `(64, 64)`, radii 0.22 (in) and 1.2 (out), 3,852,494 parameters. Smoke size: latent grid 8 × 8 × 8, `modes=4, width=16, n_layers=2`, MLP `(32, 32)`, radii 0.22 and 0.6, 79,864 parameters |
 | Data | Car-Design-ShapeNetCar (`mlcfd_data.zip`, about 2 GB zipped), 9 folds, about 889 cars. Fold 0: 789 train / 100 validation. Smoke: 4 train / 2 validation |
 | Metric | Relative L2 error on the validation fold: velocity over all points (`rel_l2_volume`) and pressure over the surface points (`rel_l2_surface`) |
-| Full-run values | `rel_l2_volume` 0.0730 and `rel_l2_surface` 0.2149. Transolver on the same benchmark: 0.0223 and 0.0767. The Transolver paper reports no GINO number |
+| Full-run values | `rel_l2_volume` 0.0731 and `rel_l2_surface` 0.2167. Transolver on the same benchmark: 0.0223 and 0.0767. The Transolver paper reports no GINO number |
 
 ## Setup
 
@@ -713,16 +713,16 @@ Training and validation loss per epoch of the same run:
 ![Full 200-epoch run: training and validation loss](../../assets/benchmarks/shapenetcar_gino/error_curve.png)
 
 Seconds per epoch of the same run (the first epoch includes compilation; in
-`metrics.json`, epoch 0 took 16.6 s and the median epoch 10.5 s):
+`metrics.json`, epoch 0 took 17.6 s and the median epoch 10.4 s):
 
 ![Full 200-epoch run: compute cost per epoch](../../assets/benchmarks/shapenetcar_gino/compute_cost.png)
 
 | Metric (validation fold 0, full 200-epoch run) | GINO (`gino_wide_radius`) | [Transolver](../../benchmarks/shapenetcar/results/comparative.md#transolver), same protocol | Paper Transolver ([[2]](#ref2)) |
 |---|---|---|---|
-| `rel_l2_volume` (velocity) | 0.0730 | 0.0223 | 0.0207 |
-| `rel_l2_surface` (pressure) | 0.2149 | 0.0767 | 0.0745 |
-| `c_d_mean_relative_drag_error` | 0.0779 | 0.0106 | 0.0103 |
-| `rho_d_spearman_drag_correlation` | 0.6685 | 0.9928 | 0.9935 |
+| `rel_l2_volume` (velocity) | 0.0731 | 0.0223 | 0.0207 |
+| `rel_l2_surface` (pressure) | 0.2167 | 0.0767 | 0.0745 |
+| `c_d_mean_relative_drag_error` | 0.0789 | 0.0106 | 0.0103 |
+| `rho_d_spearman_drag_correlation` | 0.6497 | 0.9928 | 0.9935 |
 
 The two drag-coefficient rows come from `infer.py`; this tutorial does not
 compute them.

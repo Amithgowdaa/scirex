@@ -204,7 +204,7 @@ _GIWO_TRANSOLVER_MATCHED = dict(
 #
 # Measured steady-state epoch time on the GB10 (the committed
 # shapenetcar_giwo/metrics.json, an RTX PRO 6000 Blackwell run of
-# "giwo_transolver_cost_matched", is ~23.5 s/epoch, ~82.5 min for 200
+# "giwo_transolver_cost_matched", is ~23.1 s/epoch, ~81.6 min for 200
 # epochs; the figures below are not reproduced there) (same sample-0-of-fold-0
 # radius/edge-count method as GINO's own derivations; edge counts are
 # identical to GINO's at the same radius -- same latent grid, same car

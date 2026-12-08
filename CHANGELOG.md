@@ -279,6 +279,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   describe the same surface. The scores were not affected. The unused points form a box
   about twice the size of the car, so the surface plots now take their axis limits from
   the points the faces use, and the car is not drawn at half size.
+- The ShapeNetCar surface-pressure contours in the documentation are redrawn with the
+  fixed `load_surface_mesh`; the published ones had scrambled colours. The GINO and GIWO
+  results in the documentation now come from the checkpoints published on Hugging Face
+  (`zenteiq-ai/scirex-gino-shapenetcar`, `zenteiq-ai/scirex-giwo-shapenetcar`). They are
+  a later training run of the same configuration; the 1.0.0 pages reported an earlier one.
+  GINO: volume relative L2 0.0731 (was 0.0730), surface 0.2167 (0.2149), drag error
+  0.0789 (0.0779), drag correlation 0.6497 (0.6685). GIWO: 0.0690 (0.0696), 0.2015
+  (0.2018), 0.0705 (0.0660), 0.7821 (0.7870). The ranking of the models is unchanged,
+  and Transolver's results and the released weights are unchanged.
 
 ## [1.0.0] - 2026-11-12
 

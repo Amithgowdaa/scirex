@@ -21,7 +21,7 @@ reflects the architecture and its recipe together. A dash means the model was no
 | [Pipe Flow](pipe/results/comparative.md) | Relative L2, best of 3 seeds | 0.934% | 0.529% | 1.024% | **0.386%** |
 | [Chip Cooling](chip_cooling/results/comparative.md) | Test relative L2 (not scored on the same points for every model) | **0.041%** | 0.227% | 0.248% | 0.281% |
 | [AirfRANS](airfrans/results/comparative.md) | Volume MSE of the normalised fields, in % | – | 0.446% | 2.537% | **0.131%** |
-| [ShapeNetCar](shapenetcar/results/comparative.md) | Relative L2 of velocity (volume) | – | – | 7.30% | **2.23%** |
+| [ShapeNetCar](shapenetcar/results/comparative.md) | Relative L2 of velocity (volume) | – | – | 7.31% | **2.23%** |
 | [Car-CFD](car_cfd/results/comparative.md) | Relative L2 of surface pressure, 111 test cars | – | – | 8.37% | **6.81%** |
 
 Bold marks the lowest value in the row. In the lid-driven cavity row the four models are within 4% of each other,

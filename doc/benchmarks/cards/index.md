@@ -307,7 +307,7 @@ Metric: surface rel. L2 (%).
 
 | Model | Checkpoint | Parameters | SHA-256 | Reproduced | Download |
 |---|---|---|---|---|---|
-| GINO | `shapenetcar_gino` | 3,852,494 | `6a45b7234267` | 21.49 | [Hugging Face](https://huggingface.co/zenteiq-ai/scirex-gino-shapenetcar) |
+| GINO | `shapenetcar_gino` | 3,852,494 | `cc1723cf34ca` | 21.67 | [Hugging Face](https://huggingface.co/zenteiq-ai/scirex-gino-shapenetcar) |
 | Transolver | `shapenetcar_transolver` | 3,860,804 | `54219d254c0e` | 7.671 | [Hugging Face](https://huggingface.co/zenteiq-ai/scirex-transolver-shapenetcar) |
 
 ??? note "Configuration and training"
@@ -315,7 +315,7 @@ Metric: surface rel. L2 (%).
     **GINO**, `shapenetcar_gino`
 
     - Weights: `params.msgpack`
-    - SHA-256: 6a45b723426774643f1e31fbf273a72d0f538c577967fb88e0bb28eee768ef6d
+    - SHA-256: cc1723cf34ca5e5cd90fa30a345936b3299a0c9820b0eeb95dd70f02baf7a1f6
     - Architecture: latent_grid=10, modes=6, width=57, n_layers=4, gno_mlp_hidden=[64, 64], in_gno_radius=0.22, out_gno_radius=1.2
     - Training: learning_rate=0.001, n_epochs=200, pct_start=0.3, n_train=789
     - Epoch rule: final epoch (train.py saves the weights after the last epoch)
