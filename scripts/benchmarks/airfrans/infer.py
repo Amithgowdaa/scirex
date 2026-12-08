@@ -15,6 +15,8 @@ Usage (from the repo root)::
 
     export AIRFRANS_DATA_DIR=/path/to/AirfRANS/Dataset
     python scripts/benchmarks/airfrans/infer.py
+    # one checkpoint only, e.g. GINO from any directory:
+    python scripts/benchmarks/airfrans/infer.py --checkpoint <dir> --run gino
 """
 
 from __future__ import annotations
@@ -329,12 +331,13 @@ def main() -> None:
         help="permit a CPU run; by default a missing GPU is a an error",
     )
     args = ap.parse_args()
-    only = select_run(ap, args, RUNS)
+    only = select_run(ap, args, (*RUNS, "gino"))
     require_gpu(args.allow_cpu)
     jax.config.update(
         "jax_default_matmul_precision", PROTOCOL["additions"]["matmul_precision"]
     )
-    split = load_split(args.data_dir, PROTOCOL["n_val"])
+    # GINO's own evaluation loads the data itself
+    split = load_split(args.data_dir, PROTOCOL["n_val"]) if only != "gino" else None
     done = 0
     for name, run in RUNS.items():
         if only and name != only:
@@ -408,8 +411,8 @@ def main() -> None:
             f"rho_L {res['spearman_cl']:.5f}  ({ck['config']['n_params']:,} params, "
             f"{(perf_counter() - t0) / 60:.1f} min) -> {out}"
         )
-    gino_dir = args.ckpt_root / "gino"
-    if only:  # one named checkpoint: the GINO evaluation is a separate run
+    gino_dir = checkpoint_dir(args, "gino")
+    if only and only != "gino":  # another run was named
         pass
     elif (gino_dir / "params_final.msgpack").exists():
         _gino.main(

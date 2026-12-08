@@ -163,3 +163,53 @@ def test_infer_scores_gino_on_the_exact_wall(tmp_path):
     assert not args.loader_surf_mask
     assert args.eval_only == str(gino_dir / "params_final.msgpack")
     assert args.data_dir == str(tmp_path / "data")
+
+
+def _run_infer(monkeypatch, argv, load_split=None):
+    """infer.main() with the GPU check and the data stubbed: the _gino.main argv."""
+    from scripts.benchmarks.airfrans import infer
+
+    calls = []
+    monkeypatch.setattr(infer, "require_gpu", lambda allow_cpu: None)
+    monkeypatch.setattr(
+        infer,
+        "load_split",
+        load_split or (lambda *a: pytest.fail("GINO loads its own data")),
+    )
+    monkeypatch.setattr(infer._gino, "main", calls.append)
+    monkeypatch.setattr(sys, "argv", ["infer.py", *map(str, argv)])
+    infer.main()
+    return calls
+
+
+def test_infer_scores_a_named_gino_checkpoint(tmp_path, monkeypatch):
+    """infer.py --checkpoint <dir> --run gino scores that directory, and only it."""
+    from scripts.benchmarks.airfrans.infer import gino_eval_argv
+
+    ckpt = tmp_path / "table3_500ep"
+    ckpt.mkdir()
+    (ckpt / "params_final.msgpack").write_bytes(b"")
+    args = ["--data-dir", tmp_path / "data", "--cache-dir", tmp_path / "cache"]
+    args += ["--out", tmp_path / "out", "--ckpt-root", tmp_path / "none"]
+    calls = _run_infer(monkeypatch, [*args, "--checkpoint", ckpt, "--run", "gino"])
+    assert calls == [
+        gino_eval_argv(
+            tmp_path / "data",
+            tmp_path / "cache" / "gino",
+            tmp_path / "out" / "airfrans_gino",
+            ckpt,
+        )
+    ]
+
+
+def test_infer_without_a_run_scores_gino_under_the_ckpt_root(tmp_path, monkeypatch):
+    from scripts.benchmarks.airfrans import infer
+
+    root = tmp_path / "ckpt"
+    (root / "gino").mkdir(parents=True)
+    (root / "gino" / "params_final.msgpack").write_bytes(b"")
+    monkeypatch.setattr(infer, "RUNS", {})  # no Transolver/WNO checkpoints here
+    argv = ["--ckpt-root", root, "--out", tmp_path]
+    calls = _run_infer(monkeypatch, argv, load_split=lambda *a: None)
+    assert len(calls) == 1
+    assert str(root / "gino" / "params_final.msgpack") in calls[0]

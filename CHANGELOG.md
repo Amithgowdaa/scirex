@@ -307,6 +307,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for the problems with a GIWO page (ShapeNetCar and Car-CFD), as `comparison.md`
   describes, and titles the ShapeNetCar bars "Car-Design-ShapeNetCar" again. The
   redrawn ShapeNetCar bars had lost the GIWO bar; the Car-CFD ones now redraw unchanged.
+- `scripts/benchmarks/airfrans/infer.py --checkpoint <dir> --run gino` scores that GINO
+  checkpoint. It exited with "cannot tell which run" because GINO is not in
+  `_config.RUNS`, and a named run skipped the GINO evaluation.
 
 ## [1.0.0] - 2026-11-12
 
