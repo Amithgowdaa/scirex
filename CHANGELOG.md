@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Experimental `DeepONet` in `scirex.experimental.deeponet` (Lu et al. 2021): branch
+  and trunk MLPs built from `scirex.layers`, query points shared by the batch or given
+  per sample. Options: four ways to share the nets between output channels
+  (`multi_output`: `split_both`, `split_branch`, `split_trunk`, `independent`; Lu et al.
+  2022), sinusoidal features of the query coordinates (`coord_embedding`), residual
+  connections, dropout, and custom Flax modules for the branch or trunk (`branch_net`,
+  `trunk_net`, for example a CNN branch). `get_model_jax` builds it under the name
+  `"deeponet"`.
 - `scripts/train.py --rel-l2 per-channel` takes the relative L2 error per output channel
   and averages it, for the loss and the reported error. The default, `pooled`, is the
   1.0.0 behaviour: one norm over all channels, which lets the channel with the largest

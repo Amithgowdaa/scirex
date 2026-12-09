@@ -425,6 +425,7 @@ class BaseModel(nn.Module):
 # but `scirex.models` is lazy, so the factory cannot rely on the caller having
 # imported the class. GIWO is experimental and lives outside `scirex.models`.
 _BUILTIN_ARCHS: dict[str, str] = {
+    "deeponet": "scirex.experimental.deeponet",
     "fno": "scirex.models.fno",
     "fnoclassic2d": "scirex.models.fno_classic",
     "giwo": "scirex.experimental.giwo",
