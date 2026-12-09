@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   connections, dropout, and custom Flax modules for the branch or trunk (`branch_net`,
   `trunk_net`, for example a CNN branch). `get_model_jax` builds it under the name
   `"deeponet"`.
+- Tutorial *Stresses around a hole (Kirsch) with DeepONet*
+  (`doc/tutorials/Others/Kirsch_DeepONet.md`, `scripts/tutorials/kirsch_deeponet.py`):
+  a solid-mechanics example that maps the traction on the outer circle of a plate with a
+  hole to the stress field, with exact data from the Kirsch solution and a check of the
+  stress concentration factor of 3.
 - `scripts/train.py --rel-l2 per-channel` takes the relative L2 error per output channel
   and averages it, for the loss and the reported error. The default, `pooled`, is the
   1.0.0 behaviour: one norm over all channels, which lets the channel with the largest

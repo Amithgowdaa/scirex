@@ -51,7 +51,9 @@ in `doc/tutorials/Others/` and listed under each problem in the menu:
 | GINO | Darcy flow, Navier-Stokes 2D, lid-driven cavity, chip cooling, AirfRANS, ShapeNetCar |
 | Transolver | Darcy flow, pipe flow, Navier-Stokes 2D, lid-driven cavity, chip cooling, Car-CFD |
 
-The tutorials of the experimental GIWO are under [Benchmarks › Experimental](../benchmarks/experimental/index.md).
+The tutorials of the experimental GIWO are under [Benchmarks › Experimental](../benchmarks/experimental/index.md),
+with the solid-mechanics example of the experimental DeepONet,
+[stresses around a hole (Kirsch)](Others/Kirsch_DeepONet.md).
 
 ## Your own problem
 
